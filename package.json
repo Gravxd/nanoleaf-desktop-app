@@ -1,0 +1,88 @@
+{
+  "name": "nanoleaf-control-panel",
+  "version": "1.0.0",
+  "description": "Fast, open-source Windows control panel for USB-connected Nanoleaf PC lightstrips.",
+  "author": "Grav",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Gravxd/nanoleaf-desktop-app.git"
+  },
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "concurrently -k \"vite\" \"tsc -p tsconfig.main.json -w\" \"wait-on http://localhost:5173 dist-electron/main.js && electron .\"",
+    "build:audio": "dotnet publish audio-helper/AudioLoopbackHelper.csproj -c Release -r win-x64 --self-contained true -o electron/bin",
+    "build:electron": "tsc -p tsconfig.main.json",
+    "build:web": "vite build",
+    "build": "npm run build:electron && npm run build:web",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.main.json --noEmit",
+    "dist": "npm run build:audio && npm run build && electron-builder --win nsis --publish never"
+  },
+  "build": {
+    "appId": "com.grav.nanoleaf-control-panel",
+    "productName": "Nanoleaf Control Panel",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "electron/bin",
+        "to": "bin",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
+      }
+    ],
+    "asarUnpack": [
+      "node_modules/node-hid/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "artifactName": "Nanoleaf-Control-Panel-Setup.exe",
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Nanoleaf Control Panel",
+      "runAfterFinish": false
+    }
+  },
+  "dependencies": {
+    "lucide-react": "^0.475.0",
+    "node-hid": "^3.1.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.12",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "wait-on": "^8.0.2"
+  }
+}

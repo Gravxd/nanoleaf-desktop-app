@@ -1,0 +1,438 @@
+import path from 'node:path';
+import fs from 'node:fs';
+import { execFile } from 'node:child_process';
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  Tray,
+  globalShortcut,
+  ipcMain,
+  nativeImage,
+  powerMonitor,
+} from 'electron';
+import { NanoleafHidDriver } from './hid/driver';
+import { NativeAudioLoopbackManager } from './audio/manager';
+import { loadPersistedData, savePersistedData } from './store';
+
+const WM_QUERYENDSESSION = 0x0011;
+const WM_ENDSESSION = 0x0016;
+
+let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let isQuitting = false;
+let trayPresets: Array<{ id: string; name: string }> = [];
+
+interface RuntimeSettings {
+  autoOffOnSleepShutdown: boolean;
+  autoRestoreOnWake: boolean;
+  launchAtStartup: boolean;
+  startMinimized: boolean;
+  minimizeToTray: boolean;
+  enableGlobalHotkeys: boolean;
+}
+
+let runtimeSettings: RuntimeSettings = {
+  autoOffOnSleepShutdown: true,
+  autoRestoreOnWake: true,
+  launchAtStartup: false,
+  startMinimized: false,
+  minimizeToTray: true,
+  enableGlobalHotkeys: false,
+};
+
+const driver = new NanoleafHidDriver();
+const audioManager = new NativeAudioLoopbackManager();
+
+function loadInitialSettings(): void {
+  const persisted = loadPersistedData();
+  if (persisted.settings && typeof persisted.settings === 'object') {
+    const s = persisted.settings as Partial<RuntimeSettings>;
+    runtimeSettings = {
+      autoOffOnSleepShutdown: s.autoOffOnSleepShutdown ?? true,
+      autoRestoreOnWake: s.autoRestoreOnWake ?? true,
+      launchAtStartup: s.launchAtStartup ?? false,
+      startMinimized: s.startMinimized ?? false,
+      minimizeToTray: s.minimizeToTray ?? true,
+      enableGlobalHotkeys: s.enableGlobalHotkeys ?? false,
+    };
+  }
+}
+
+function getAppIcon(): Electron.NativeImage {
+  const candidates = [
+    path.join(process.resourcesPath || '', 'icon.ico'),
+    path.join(__dirname, '..', '..', 'build', 'icon.ico'),
+  ];
+  for (const p of candidates) {
+    if (p && fs.existsSync(p)) {
+      const img = nativeImage.createFromPath(p);
+      if (!img.isEmpty()) return img;
+    }
+  }
+
+  // Fallback programmatic icon
+  const size = 32;
+  const buf = Buffer.alloc(size * size * 4);
+  const cx = size / 2;
+  const cy = size / 2;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = x - cx + 0.5;
+      const dy = y - cy + 0.5;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const idx = (y * size + x) * 4;
+
+      if (dist <= 13.5) {
+        const angle = Math.atan2(dy, dx);
+        const norm = (angle + Math.PI) / (Math.PI * 2);
+        const r = Math.round(90 + 135 * (0.5 + 0.5 * Math.sin(norm * Math.PI * 2 + 1.2)));
+        const g = Math.round(130 + 115 * (0.5 + 0.5 * Math.sin(norm * Math.PI * 2 + 3.4)));
+        const b = Math.round(190 + 65 * (0.5 + 0.5 * Math.sin(norm * Math.PI * 2 + 5.1)));
+
+        const isCenter = dist < 5.5;
+        const alpha = dist > 12.2 ? Math.max(0, Math.round((13.5 - dist) * 200)) : 255;
+
+        buf[idx] = isCenter ? 24 : b;
+        buf[idx + 1] = isCenter ? 18 : g;
+        buf[idx + 2] = isCenter ? 14 : r;
+        buf[idx + 3] = alpha;
+      }
+    }
+  }
+
+  return nativeImage.createFromBitmap(buf, { width: size, height: size });
+}
+
+function sendToRenderer(channel: string, payload?: unknown): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+}
+
+function registerGlobalHotkeys(): void {
+  globalShortcut.unregisterAll();
+  if (!runtimeSettings.enableGlobalHotkeys) return;
+
+  try {
+    globalShortcut.register('CommandOrControl+Alt+L', () => {
+      sendToRenderer('app:command', { type: 'toggle-power' });
+    });
+    globalShortcut.register('CommandOrControl+Alt+Up', () => {
+      sendToRenderer('app:command', { type: 'brightness-delta', value: 10 });
+    });
+    globalShortcut.register('CommandOrControl+Alt+Down', () => {
+      sendToRenderer('app:command', { type: 'brightness-delta', value: -10 });
+    });
+    globalShortcut.register('CommandOrControl+Alt+Right', () => {
+      sendToRenderer('app:command', { type: 'next-preset' });
+    });
+  } catch {
+    // Ignore if another app owns a shortcut
+  }
+}
+
+function handleSleepOrShutdown(reason: 'suspend' | 'shutdown'): void {
+  if (!runtimeSettings.autoOffOnSleepShutdown) return;
+  audioManager.stop();
+  driver.setSuspended(true);
+  driver.blackoutSync();
+  sendToRenderer('power:event', { type: reason });
+}
+
+function handleResume(): void {
+  driver.setSuspended(false);
+  setTimeout(() => {
+    if (!driver.isConnected()) {
+      driver.connect();
+    } else {
+      const ok = driver.blackoutSync();
+      if (!ok) {
+        driver.connect();
+      }
+    }
+    if (runtimeSettings.autoRestoreOnWake) {
+      sendToRenderer('power:event', { type: 'resume' });
+    }
+  }, 1400);
+}
+
+function rebuildTrayMenu(): void {
+  if (!tray) return;
+  const info = driver.getInfo();
+  const presetSubmenu: Electron.MenuItemConstructorOptions[] =
+    trayPresets.length > 0
+      ? trayPresets.slice(0, 12).map((p) => ({
+          label: p.name,
+          click: () => sendToRenderer('app:command', { type: 'apply-preset', value: p.id }),
+        }))
+      : [{ label: 'No presets saved', enabled: false }];
+
+  const contextMenu = Menu.buildFromTemplate([
+    {
+      label: info.connected
+        ? `Connected: ${info.productName} (${info.ledCount} LEDs)`
+        : 'Disconnected — Searching USB...',
+      enabled: false,
+    },
+    { type: 'separator' },
+    {
+      label: 'Open Nanoleaf Control Panel',
+      click: () => showWindow(),
+    },
+    {
+      label: 'Toggle Power',
+      click: () => sendToRenderer('app:command', { type: 'toggle-power' }),
+    },
+    {
+      label: 'Quick Presets',
+      submenu: presetSubmenu,
+    },
+    {
+      label: 'Blackout Immediately',
+      click: () => {
+        driver.blackoutSync();
+        sendToRenderer('app:command', { type: 'power-off' });
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'Quit Nanoleaf Control Panel',
+      click: () => {
+        isQuitting = true;
+        audioManager.stop();
+        if (runtimeSettings.autoOffOnSleepShutdown) {
+          driver.blackoutSync();
+        }
+        app.quit();
+      },
+    },
+  ]);
+
+  tray.setContextMenu(contextMenu);
+}
+
+function createTray(): void {
+  tray = new Tray(getAppIcon());
+  tray.setToolTip('Nanoleaf Control Panel');
+  rebuildTrayMenu();
+  driver.on('device', rebuildTrayMenu);
+  tray.on('click', () => showWindow());
+  tray.on('double-click', () => showWindow());
+}
+
+function showWindow(): void {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function createWindow(): void {
+  const startHidden =
+    process.argv.includes('--minimized') || runtimeSettings.startMinimized;
+
+  mainWindow = new BrowserWindow({
+    width: 1220,
+    height: 800,
+    minWidth: 980,
+    minHeight: 660,
+    show: !startHidden,
+    frame: false,
+    title: 'Nanoleaf Control Panel',
+    backgroundColor: '#090b10',
+    icon: getAppIcon(),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+    },
+  });
+
+  // Block unexpected navigations and popup windows
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const allowedDev = process.env.NCP_DEV === '1' && url.startsWith('http://localhost:5173');
+    if (!allowedDev && !url.startsWith('file://')) {
+      event.preventDefault();
+    }
+  });
+
+  if (process.platform === 'win32') {
+    mainWindow.hookWindowMessage(WM_QUERYENDSESSION, () => {
+      handleSleepOrShutdown('shutdown');
+    });
+    mainWindow.hookWindowMessage(WM_ENDSESSION, () => {
+      handleSleepOrShutdown('shutdown');
+    });
+  }
+
+  mainWindow.on('close', (event) => {
+    if (!isQuitting && runtimeSettings.minimizeToTray) {
+      event.preventDefault();
+      mainWindow?.hide();
+    }
+  });
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL || (!app.isPackaged ? 'http://localhost:5173' : '');
+  if (devUrl && process.env.NCP_DEV === '1') {
+    mainWindow.loadURL(devUrl);
+  } else {
+    mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  }
+}
+
+function checkNanoleafDesktopRunning(): Promise<boolean> {
+  if (process.platform !== 'win32') return Promise.resolve(false);
+  return new Promise((resolve) => {
+    execFile(
+      'tasklist',
+      ['/FI', 'IMAGENAME eq Nanoleaf Desktop.exe', '/NH'],
+      (err, stdout) => {
+        if (err) {
+          resolve(false);
+          return;
+        }
+        resolve(stdout.toLowerCase().includes('nanoleaf desktop.exe'));
+      }
+    );
+  });
+}
+
+function killNanoleafDesktop(): Promise<boolean> {
+  if (process.platform !== 'win32') return Promise.resolve(false);
+  return new Promise((resolve) => {
+    execFile('taskkill', ['/F', '/IM', 'Nanoleaf Desktop.exe'], (err) => {
+      if (err) {
+        resolve(false);
+        return;
+      }
+      setTimeout(() => {
+        driver.connect();
+        resolve(true);
+      }, 450);
+    });
+  });
+}
+
+function registerIpc(): void {
+  ipcMain.handle('hid:getDevice', () => driver.getInfo());
+  ipcMain.handle('hid:reconnect', () => driver.connect());
+  ipcMain.handle('hid:blackout', () => driver.blackoutSync());
+
+  ipcMain.on('hid:frame', (_event, rgbBytes: Uint8Array) => {
+    if (
+      rgbBytes instanceof Uint8Array &&
+      rgbBytes.byteLength > 0 &&
+      rgbBytes.byteLength <= 1536
+    ) {
+      driver.sendRgbFrame(rgbBytes);
+    }
+  });
+
+  // Per-process native WASAPI audio loopback IPC
+  ipcMain.handle('audio:listSessions', () => audioManager.listSessions());
+  ipcMain.handle('audio:start', (_event, pid: unknown) => {
+    const safePid = typeof pid === 'number' && Number.isInteger(pid) && pid >= 0 ? pid : 0;
+    return audioManager.start(safePid);
+  });
+  ipcMain.handle('audio:stop', () => {
+    audioManager.stop();
+    return true;
+  });
+
+  audioManager.on('bins', (bins: Float32Array) => {
+    sendToRenderer('audio:bins', bins);
+  });
+  audioManager.on('status', (status: { active: boolean; pid: number; error?: string }) => {
+    sendToRenderer('audio:status', status);
+  });
+
+  ipcMain.handle('store:load', () => loadPersistedData());
+  ipcMain.handle('store:save', (_event, patch) => savePersistedData(patch));
+
+  ipcMain.handle('app:applySettings', (_event, settings: Partial<RuntimeSettings>) => {
+    runtimeSettings = {
+      ...runtimeSettings,
+      ...settings,
+    };
+    registerGlobalHotkeys();
+
+    if (process.platform === 'win32') {
+      const launchArgs = app.isPackaged
+        ? runtimeSettings.startMinimized
+          ? ['--minimized']
+          : []
+        : [app.getAppPath(), ...(runtimeSettings.startMinimized ? ['--minimized'] : [])];
+      app.setLoginItemSettings({
+        openAtLogin: runtimeSettings.launchAtStartup,
+        path: process.execPath,
+        args: launchArgs,
+      });
+    }
+    return true;
+  });
+
+  ipcMain.on('tray:updatePresets', (_event, presets: Array<{ id: string; name: string }>) => {
+    if (Array.isArray(presets)) {
+      trayPresets = presets;
+      rebuildTrayMenu();
+    }
+  });
+
+  ipcMain.handle('system:isNanoleafRunning', () => checkNanoleafDesktopRunning());
+  ipcMain.handle('system:killNanoleaf', () => killNanoleafDesktop());
+
+  ipcMain.on('win:minimize', () => mainWindow?.minimize());
+  ipcMain.on('win:maximize', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
+  });
+  ipcMain.on('win:close', () => mainWindow?.close());
+}
+
+// Explicit Windows AppUserModelId so pinning to the taskbar works properly
+app.setAppUserModelId('com.grav.nanoleaf-control-panel');
+
+const gotSingleLock = app.requestSingleInstanceLock();
+if (!gotSingleLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => showWindow());
+
+  app.whenReady().then(() => {
+    loadInitialSettings();
+    registerIpc();
+    createWindow();
+    createTray();
+    registerGlobalHotkeys();
+
+    driver.on('device', (info) => sendToRenderer('hid:deviceChanged', info));
+    driver.on('button', (ev) => sendToRenderer('hid:button', ev));
+    driver.startAutoConnect();
+
+    powerMonitor.on('suspend', () => handleSleepOrShutdown('suspend'));
+    powerMonitor.on('resume', () => handleResume());
+    powerMonitor.on('shutdown', () => handleSleepOrShutdown('shutdown'));
+  });
+
+  app.on('before-quit', () => {
+    isQuitting = true;
+    globalShortcut.unregisterAll();
+    audioManager.stop();
+    if (runtimeSettings.autoOffOnSleepShutdown) {
+      driver.blackoutSync();
+    }
+    driver.destroy();
+  });
+
+  app.on('window-all-closed', () => {
+    if (isQuitting) {
+      app.quit();
+    }
+  });
+}
