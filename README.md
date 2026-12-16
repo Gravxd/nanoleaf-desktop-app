@@ -6,6 +6,12 @@
 
 **A fast, free, open-source Windows controller for USB-connected Nanoleaf PC lightstrips.**
 
+<p align="center">
+  <a href="https://github.com/Gravxd/nanoleaf-desktop-app/releases/latest/download/Nanoleaf-Control-Panel-Setup.exe">
+    <img alt="Download Nanoleaf Control Panel for Windows" src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Download%20for%20Windows%2010%2F11-Nanoleaf--Control--Panel--Setup.exe-0ea5e9?style=for-the-badge" />
+  </a>
+</p>
+
 [![Latest Release](https://img.shields.io/github/v/release/Gravxd/nanoleaf-desktop-app?style=flat-square&color=38bdf8)](https://github.com/Gravxd/nanoleaf-desktop-app/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20(x64)-0ea5e9?style=flat-square)](https://github.com/Gravxd/nanoleaf-desktop-app/releases/latest)
 [![Built With](https://img.shields.io/badge/built%20with-Electron%20%2B%20React%20%2B%20.NET%209-6366f1?style=flat-square)](https://github.com/Gravxd/nanoleaf-desktop-app)
@@ -13,9 +19,7 @@
 
 <br />
 
-**[Download Windows Installer (.exe)](https://github.com/Gravxd/nanoleaf-desktop-app/releases/latest/download/Nanoleaf-Control-Panel-Setup.exe)** · [All Releases](https://github.com/Gravxd/nanoleaf-desktop-app/releases)
-
-*Plug & play for Windows 10/11 (x64) — no extra runtimes required.*
+*Plug & play for Windows 10/11 (x64) — no extra runtimes required.* · [All Releases](https://github.com/Gravxd/nanoleaf-desktop-app/releases)
 
 <br />
 
