@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/Gravxd/nanoleaf-desktop-app/releases/latest/download/Nanoleaf-Control-Panel-Setup.exe">
-    <img alt="Download Nanoleaf Control Panel for Windows" src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Download%20for%20Windows%2010%2F11-Nanoleaf--Control--Panel--Setup.exe-0ea5e9?style=for-the-badge" />
+    <img alt="Download Nanoleaf Control Panel for Windows" src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Download%20Nanoleaf%20Control%20Panel-Windows%2010%20%2F%2011-0ea5e9?style=for-the-badge" />
   </a>
 </p>
 
