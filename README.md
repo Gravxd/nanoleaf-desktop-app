@@ -47,7 +47,7 @@ I added a Nanoleaf lightstrip to the back of my monitor and quickly got fed up w
   - Static modes (Solid, Static Gradient, Power Off) send **one** USB frame on change and sit at **0 USB writes/sec**.
   - Passive Windows Registry lookup opens **only** the Nanoleaf USB interface — it never enumerates or pokes unrelated USB peripherals or headsets.
   - Pre-allocated HID buffers, 256-entry RGB gamma/gain lookup tables, and canvas previews that pause completely when minimized to the tray.
-- **5 UI Themes & Quality-of-Life Extras** — Switch between *Obsidian Cyan, Midnight Violet, Carbon Studio, Emerald Pulse,* and *Crimson Ember*, plus smooth light crossfades, saved presets (accessible straight from the system tray), a sleep timer, optional global hotkeys, and inline controller button support.
+- **5 UI Themes & Quality-of-Life Extras** — Switch between *Obsidian Cyan, Midnight Violet, Carbon Studio, Emerald Pulse,* and *Crimson Ember*, plus smooth light crossfades, saved presets (accessible straight from the system tray), a sleep timer, optional global hotkeys, inline controller button support, and an **Elgato Stream Deck plugin** (`Toggle Lights` with live On/Off key state sync).
 
 ---
 
@@ -145,9 +145,12 @@ This builds the audio helper, TypeScript backend, Vite frontend, and outputs an 
 ├── electron/
 │   ├── audio/          # Audio helper lifecycle & IPC bridge
 │   ├── hid/            # Nanoleaf USB HID protocol encoder & passive Windows driver
+│   ├── ipc/            # Loopback-only HTTP control server for local integrations (Stream Deck)
+│   ├── power/          # Windows display power watcher (GUID_CONSOLE_DISPLAY_STATE)
 │   ├── main.ts         # Electron main process, system tray, hotkeys, sleep/shutdown hooks
 │   ├── preload.ts      # Sandboxed contextBridge API
 │   └── store.ts        # Local JSON settings & preset storage
+├── streamdeck-plugin/  # Zero-dependency Elgato Stream Deck plugin (com.grav.nanoleaf.sdPlugin)
 └── src/
     ├── components/     # React UI panels & 2x HiDPI canvas previews
     ├── engine/         # 16 lighting effects, 8 audio modes, color/gamma LUT engine

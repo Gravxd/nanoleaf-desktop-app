@@ -244,6 +244,15 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!storeLoadedRef.current) return;
+    window.nanoleaf.syncState({
+      power: state.power,
+      brightness: state.brightness,
+      mode: state.mode,
+    });
+  }, [state.power, state.brightness, state.mode]);
+
+  useEffect(() => {
+    if (!storeLoadedRef.current) return;
     window.nanoleaf.applySettings(settings);
   }, [settings]);
 
@@ -316,9 +325,17 @@ export const App: React.FC = () => {
 
     const unsubCmd = window.nanoleaf.onCommand((cmd) => {
       if (cmd.type === 'toggle-power') {
+        powerBeforeSleepRef.current = null;
         setState((prev) => ({ ...prev, power: !prev.power }));
+        dirtyRef.current = true;
+      } else if (cmd.type === 'power-on') {
+        powerBeforeSleepRef.current = null;
+        setState((prev) => ({ ...prev, power: true }));
+        dirtyRef.current = true;
       } else if (cmd.type === 'power-off') {
+        powerBeforeSleepRef.current = null;
         setState((prev) => ({ ...prev, power: false }));
+        dirtyRef.current = true;
       } else if (cmd.type === 'brightness-delta' && typeof cmd.value === 'number') {
         const delta = cmd.value;
         setState((prev) => {

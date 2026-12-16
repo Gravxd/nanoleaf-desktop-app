@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld('nanoleaf', {
   applySettings: (settings: unknown) => ipcRenderer.invoke('app:applySettings', settings),
   updateTrayPresets: (presets: Array<{ id: string; name: string }>) =>
     ipcRenderer.send('tray:updatePresets', presets),
+  syncState: (summary: { power: boolean; brightness: number; mode: string }) =>
+    ipcRenderer.send('app:stateSync', summary),
   isNanoleafDesktopRunning: () => ipcRenderer.invoke('system:isNanoleafRunning'),
   killNanoleafDesktop: () => ipcRenderer.invoke('system:killNanoleaf'),
 

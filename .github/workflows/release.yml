@@ -44,9 +44,18 @@ jobs:
           $exe = Get-ChildItem "release\*.exe" | Where-Object { $_.Name -notmatch '__uninstaller' } | Select-Object -First 1
           if (-not $exe) { throw "No installer .exe found in release/" }
           Copy-Item $exe.FullName -Destination "release-assets\$($exe.Name)"
-          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
-          "$hash  $($exe.Name)" | Out-File -FilePath "release-assets\SHA256SUMS.txt" -Encoding ascii
-          Write-Host "Prepared release asset: $($exe.Name) ($hash)"
+
+          $sdBundle = "release-assets\Nanoleaf-Control-Panel.streamDeckPlugin"
+          Compress-Archive -Path "streamdeck-plugin\com.grav.nanoleaf.sdPlugin" -DestinationPath "$sdBundle.zip" -Force
+          Move-Item "$sdBundle.zip" $sdBundle -Force
+
+          $exeHash = (Get-FileHash "release-assets\$($exe.Name)" -Algorithm SHA256).Hash.ToLower()
+          $sdHash = (Get-FileHash $sdBundle -Algorithm SHA256).Hash.ToLower()
+          @(
+            "$exeHash  $($exe.Name)"
+            "$sdHash  Nanoleaf-Control-Panel.streamDeckPlugin"
+          ) | Out-File -FilePath "release-assets\SHA256SUMS.txt" -Encoding ascii
+          Write-Host "Prepared release assets: $($exe.Name), Nanoleaf-Control-Panel.streamDeckPlugin"
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')

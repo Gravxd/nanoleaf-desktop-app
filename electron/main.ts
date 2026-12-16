@@ -14,6 +14,7 @@ import {
 import { NanoleafHidDriver } from './hid/driver';
 import { NativeAudioLoopbackManager } from './audio/manager';
 import { DisplayPowerWatcher } from './power/displayWatcher';
+import { LocalControlServer, type LocalApiCommand } from './ipc/localApi';
 import { loadPersistedData, savePersistedData } from './store';
 
 const WM_QUERYENDSESSION = 0x0011;
@@ -24,6 +25,18 @@ let tray: Tray | null = null;
 let isQuitting = false;
 let suspendedByDisplay = false;
 let trayPresets: Array<{ id: string; name: string }> = [];
+
+interface TrackedLightState {
+  power: boolean;
+  brightness: number;
+  mode: string;
+}
+
+let trackedState: TrackedLightState = {
+  power: true,
+  brightness: 100,
+  mode: 'effect',
+};
 
 interface RuntimeSettings {
   autoOffOnDisplayOff: boolean;
@@ -48,9 +61,52 @@ let runtimeSettings: RuntimeSettings = {
 const driver = new NanoleafHidDriver();
 const audioManager = new NativeAudioLoopbackManager();
 const displayWatcher = new DisplayPowerWatcher();
+const localApi = new LocalControlServer({
+  getStatus: () => ({
+    power: trackedState.power,
+    connected: driver.isConnected(),
+    brightness: trackedState.brightness,
+    mode: trackedState.mode,
+  }),
+  onCommand: (cmd: LocalApiCommand) => {
+    const nextPower =
+      cmd === 'toggle_power' ? !trackedState.power : cmd === 'power_on';
+    trackedState.power = nextPower;
+
+    if (nextPower) {
+      if (suspendedByDisplay) {
+        suspendedByDisplay = false;
+        driver.setSuspended(false);
+      }
+      if (!driver.isConnected()) {
+        driver.connect();
+      }
+      sendToRenderer('app:command', { type: 'power-on' });
+    } else {
+      audioManager.stop();
+      driver.blackoutSync();
+      sendToRenderer('app:command', { type: 'power-off' });
+    }
+
+    return {
+      power: trackedState.power,
+      connected: driver.isConnected(),
+      brightness: trackedState.brightness,
+      mode: trackedState.mode,
+    };
+  },
+});
 
 function loadInitialSettings(): void {
   const persisted = loadPersistedData();
+  if (persisted.state && typeof persisted.state === 'object') {
+    const st = persisted.state as Partial<TrackedLightState>;
+    trackedState = {
+      power: typeof st.power === 'boolean' ? st.power : true,
+      brightness: typeof st.brightness === 'number' ? st.brightness : 100,
+      mode: typeof st.mode === 'string' ? st.mode : 'effect',
+    };
+  }
   if (persisted.settings && typeof persisted.settings === 'object') {
     const s = persisted.settings as Partial<RuntimeSettings>;
     runtimeSettings = {
@@ -141,6 +197,7 @@ function registerGlobalHotkeys(): void {
 
 function handleSleepOrShutdown(reason: 'suspend' | 'shutdown'): void {
   if (!runtimeSettings.autoOffOnSleepShutdown) return;
+  trackedState.power = false;
   audioManager.stop();
   driver.setSuspended(true);
   driver.blackoutSync();
@@ -150,6 +207,7 @@ function handleSleepOrShutdown(reason: 'suspend' | 'shutdown'): void {
 function handleDisplayOff(): void {
   if (!runtimeSettings.autoOffOnDisplayOff) return;
   suspendedByDisplay = true;
+  trackedState.power = false;
   audioManager.stop();
   driver.setSuspended(true);
   driver.blackoutSync();
@@ -415,6 +473,13 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.on('app:stateSync', (_event, summary: Partial<TrackedLightState>) => {
+    if (!summary || typeof summary !== 'object') return;
+    if (typeof summary.power === 'boolean') trackedState.power = summary.power;
+    if (typeof summary.brightness === 'number') trackedState.brightness = summary.brightness;
+    if (typeof summary.mode === 'string') trackedState.mode = summary.mode;
+  });
+
   ipcMain.handle('system:isNanoleafRunning', () => checkNanoleafDesktopRunning());
   ipcMain.handle('system:killNanoleaf', () => killNanoleafDesktop());
 
@@ -454,11 +519,14 @@ if (!gotSingleLock) {
     displayWatcher.on('off', () => handleDisplayOff());
     displayWatcher.on('on', () => handleDisplayOn());
     displayWatcher.start();
+
+    localApi.start();
   });
 
   app.on('before-quit', () => {
     isQuitting = true;
     globalShortcut.unregisterAll();
+    localApi.stop();
     displayWatcher.stop();
     audioManager.stop();
     if (runtimeSettings.autoOffOnSleepShutdown) {

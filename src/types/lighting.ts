@@ -161,7 +161,13 @@ export interface PowerLifecycleEvent {
 }
 
 export interface AppCommandEvent {
-  type: 'toggle-power' | 'power-off' | 'brightness-delta' | 'next-preset' | 'apply-preset';
+  type:
+    | 'toggle-power'
+    | 'power-on'
+    | 'power-off'
+    | 'brightness-delta'
+    | 'next-preset'
+    | 'apply-preset';
   value?: string | number;
 }
 
@@ -202,6 +208,7 @@ export interface NanoleafBridge {
   }) => Promise<boolean>;
   applySettings: (settings: AppSettings) => Promise<boolean>;
   updateTrayPresets: (presets: Array<{ id: string; name: string }>) => void;
+  syncState: (summary: { power: boolean; brightness: number; mode: string }) => void;
   isNanoleafDesktopRunning: () => Promise<boolean>;
   killNanoleafDesktop: () => Promise<boolean>;
 
