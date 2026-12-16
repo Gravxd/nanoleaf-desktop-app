@@ -233,7 +233,11 @@ export const App: React.FC = () => {
     if (!storeLoadedRef.current) return;
     window.nanoleaf.updateTrayPresets(presets.map((p) => ({ id: p.id, name: p.name })));
     const timer = setTimeout(() => {
-      window.nanoleaf.saveStore({ state, settings, presets });
+      const persistedState =
+        powerBeforeSleepRef.current !== null
+          ? { ...state, power: powerBeforeSleepRef.current }
+          : state;
+      window.nanoleaf.saveStore({ state: persistedState, settings, presets });
     }, 400);
     return () => clearTimeout(timer);
   }, [state, settings, presets]);
@@ -293,18 +297,20 @@ export const App: React.FC = () => {
     });
 
     const unsubPower = window.nanoleaf.onPowerEvent((ev) => {
-      if (ev.type === 'suspend' || ev.type === 'shutdown') {
-        powerBeforeSleepRef.current = stateRef.current.power;
+      if (ev.type === 'suspend' || ev.type === 'shutdown' || ev.type === 'display-off') {
+        if (powerBeforeSleepRef.current === null) {
+          powerBeforeSleepRef.current = stateRef.current.power;
+        }
         audioEngineRef.current.setStatus(false);
         setAudioActive(false);
         setState((prev) => ({ ...prev, power: false }));
-      } else if (ev.type === 'resume') {
+      } else if (ev.type === 'resume' || ev.type === 'display-on') {
         if (powerBeforeSleepRef.current !== null && settingsRef.current.autoRestoreOnWake) {
           const restore = powerBeforeSleepRef.current;
           powerBeforeSleepRef.current = null;
           setState((prev) => ({ ...prev, power: restore }));
-          dirtyRef.current = true;
         }
+        dirtyRef.current = true;
       }
     });
 

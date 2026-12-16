@@ -29,7 +29,12 @@ internal static class Program
             return RunCapture(targetPid);
         }
 
-        Console.Error.WriteLine("Usage: AudioLoopbackHelper --list-sessions | --capture <pid|0>");
+        if (args[0] == "--watch-display")
+        {
+            return WatchDisplayPower();
+        }
+
+        Console.Error.WriteLine("Usage: AudioLoopbackHelper --list-sessions | --capture <pid|0> | --watch-display");
         return 1;
     }
 
@@ -534,6 +539,205 @@ internal static class Program
             }
         }
     }
+
+    private static int WatchDisplayPower()
+    {
+        // Creates a zero-overhead message-only window subscribed to Windows GUID_CONSOLE_DISPLAY_STATE.
+        // Windows delivers PBT_POWERSETTINGCHANGE the instant displays power off (0), turn on (1), or dim (2).
+        const uint WM_POWERBROADCAST = 0x0218;
+        const uint PBT_POWERSETTINGCHANGE = 0x8013;
+        const uint WM_QUIT_MSG = 0x0012;
+        const int DEVICE_NOTIFY_WINDOW_HANDLE = 0;
+        IntPtr HWND_MESSAGE = new(-3);
+        Guid GUID_CONSOLE_DISPLAY_STATE = new("6fe69556-704a-47a0-8f24-c28d936fda47");
+
+        string className = $"NcpDisplayWatch_{Environment.ProcessId}";
+        IntPtr hwnd = IntPtr.Zero;
+        IntPtr regHandle = IntPtr.Zero;
+        int lastState = -1;
+
+        WndProcDelegate wndProc = (h, msg, wParam, lParam) =>
+        {
+            if (msg == WM_POWERBROADCAST && (uint)wParam == PBT_POWERSETTINGCHANGE && lParam != IntPtr.Zero)
+            {
+                var setting = Marshal.PtrToStructure<POWERBROADCAST_SETTING>(lParam);
+                if (setting.PowerSetting == GUID_CONSOLE_DISPLAY_STATE && setting.DataLength >= 4)
+                {
+                    int state = Marshal.ReadInt32(lParam, 20);
+                    if (state != lastState)
+                    {
+                        lastState = state;
+                        string label = state == 0 ? "OFF" : state == 1 ? "ON" : "DIM";
+                        Console.WriteLine($"DISPLAY:{label}");
+                        Console.Out.Flush();
+                    }
+                }
+                return new IntPtr(1);
+            }
+            return DefWindowProcW(h, msg, wParam, lParam);
+        };
+
+        try
+        {
+            var wc = new WNDCLASSEXW
+            {
+                cbSize = (uint)Marshal.SizeOf<WNDCLASSEXW>(),
+                lpfnWndProc = wndProc,
+                hInstance = GetModuleHandleW(null),
+                lpszClassName = className,
+            };
+
+            if (RegisterClassExW(ref wc) == 0)
+            {
+                Console.Error.WriteLine($"WATCH_ERROR:RegisterClassExW failed ({Marshal.GetLastWin32Error()})");
+                return 4;
+            }
+
+            hwnd = CreateWindowExW(
+                0,
+                className,
+                string.Empty,
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                IntPtr.Zero,
+                wc.hInstance,
+                IntPtr.Zero
+            );
+
+            if (hwnd == IntPtr.Zero)
+            {
+                Console.Error.WriteLine($"WATCH_ERROR:CreateWindowExW failed ({Marshal.GetLastWin32Error()})");
+                return 5;
+            }
+
+            regHandle = RegisterPowerSettingNotification(hwnd, ref GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
+            if (regHandle == IntPtr.Zero)
+            {
+                Console.Error.WriteLine($"WATCH_ERROR:RegisterPowerSettingNotification failed ({Marshal.GetLastWin32Error()})");
+                return 6;
+            }
+
+            // Exit cleanly when parent closes stdin pipe
+            uint mainThreadId = GetCurrentThreadId();
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    while (Console.In.ReadLine() != null) { }
+                }
+                catch { }
+                PostThreadMessageW(mainThreadId, WM_QUIT_MSG, IntPtr.Zero, IntPtr.Zero);
+            });
+
+            Console.WriteLine("WATCH_READY");
+            Console.Out.Flush();
+
+            while (GetMessageW(out MSG m, IntPtr.Zero, 0, 0) > 0)
+            {
+                TranslateMessage(ref m);
+                DispatchMessageW(ref m);
+            }
+
+            return 0;
+        }
+        finally
+        {
+            if (regHandle != IntPtr.Zero) UnregisterPowerSettingNotification(regHandle);
+            if (hwnd != IntPtr.Zero) DestroyWindow(hwnd);
+            GC.KeepAlive(wndProc);
+        }
+    }
+
+    private delegate IntPtr WndProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WNDCLASSEXW
+    {
+        public uint cbSize;
+        public uint style;
+        public WndProcDelegate lpfnWndProc;
+        public int cbClsExtra;
+        public int cbWndExtra;
+        public IntPtr hInstance;
+        public IntPtr hIcon;
+        public IntPtr hCursor;
+        public IntPtr hbrBackground;
+        public string? lpszMenuName;
+        public string lpszClassName;
+        public IntPtr hIconSm;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG
+    {
+        public IntPtr hwnd;
+        public uint message;
+        public IntPtr wParam;
+        public IntPtr lParam;
+        public uint time;
+        public int ptX;
+        public int ptY;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POWERBROADCAST_SETTING
+    {
+        public Guid PowerSetting;
+        public uint DataLength;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr GetModuleHandleW(string? lpModuleName);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern ushort RegisterClassExW(ref WNDCLASSEXW lpwcx);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateWindowExW(
+        uint dwExStyle,
+        string lpClassName,
+        string lpWindowName,
+        uint dwStyle,
+        int x,
+        int y,
+        int nWidth,
+        int nHeight,
+        IntPtr hWndParent,
+        IntPtr hMenu,
+        IntPtr hInstance,
+        IntPtr lpParam
+    );
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr DefWindowProcW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetMessageW(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+
+    [DllImport("user32.dll")]
+    private static extern bool TranslateMessage(ref MSG lpMsg);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr DispatchMessageW(ref MSG lpMsg);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostThreadMessageW(uint idThread, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr RegisterPowerSettingNotification(IntPtr hRecipient, ref Guid PowerSettingGuid, int Flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnregisterPowerSettingNotification(IntPtr Handle);
 
     private sealed record SessionDto(uint Pid, string ProcessName, string Title, string State);
 

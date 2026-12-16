@@ -68,6 +68,7 @@ export function buildDefaultCorners(ledCount: number): CornerCalibration {
 export function createDefaultSettings(ledCount = 75): AppSettings {
   return {
     uiTheme: 'obsidian',
+    autoOffOnDisplayOff: true,
     autoOffOnSleepShutdown: true,
     autoRestoreOnWake: true,
     launchAtStartup: false,

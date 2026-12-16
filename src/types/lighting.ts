@@ -104,6 +104,7 @@ export interface ColorCalibration {
 
 export interface AppSettings {
   uiTheme: UiThemeId;
+  autoOffOnDisplayOff: boolean;
   autoOffOnSleepShutdown: boolean;
   autoRestoreOnWake: boolean;
   launchAtStartup: boolean;
@@ -156,7 +157,7 @@ export interface HardwareButtonEvent {
 }
 
 export interface PowerLifecycleEvent {
-  type: 'suspend' | 'resume' | 'shutdown';
+  type: 'suspend' | 'resume' | 'shutdown' | 'display-off' | 'display-on';
 }
 
 export interface AppCommandEvent {

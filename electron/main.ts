@@ -13,6 +13,7 @@ import {
 } from 'electron';
 import { NanoleafHidDriver } from './hid/driver';
 import { NativeAudioLoopbackManager } from './audio/manager';
+import { DisplayPowerWatcher } from './power/displayWatcher';
 import { loadPersistedData, savePersistedData } from './store';
 
 const WM_QUERYENDSESSION = 0x0011;
@@ -21,9 +22,11 @@ const WM_ENDSESSION = 0x0016;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
+let suspendedByDisplay = false;
 let trayPresets: Array<{ id: string; name: string }> = [];
 
 interface RuntimeSettings {
+  autoOffOnDisplayOff: boolean;
   autoOffOnSleepShutdown: boolean;
   autoRestoreOnWake: boolean;
   launchAtStartup: boolean;
@@ -33,6 +36,7 @@ interface RuntimeSettings {
 }
 
 let runtimeSettings: RuntimeSettings = {
+  autoOffOnDisplayOff: true,
   autoOffOnSleepShutdown: true,
   autoRestoreOnWake: true,
   launchAtStartup: false,
@@ -43,12 +47,14 @@ let runtimeSettings: RuntimeSettings = {
 
 const driver = new NanoleafHidDriver();
 const audioManager = new NativeAudioLoopbackManager();
+const displayWatcher = new DisplayPowerWatcher();
 
 function loadInitialSettings(): void {
   const persisted = loadPersistedData();
   if (persisted.settings && typeof persisted.settings === 'object') {
     const s = persisted.settings as Partial<RuntimeSettings>;
     runtimeSettings = {
+      autoOffOnDisplayOff: s.autoOffOnDisplayOff ?? true,
       autoOffOnSleepShutdown: s.autoOffOnSleepShutdown ?? true,
       autoRestoreOnWake: s.autoRestoreOnWake ?? true,
       launchAtStartup: s.launchAtStartup ?? false,
@@ -141,7 +147,29 @@ function handleSleepOrShutdown(reason: 'suspend' | 'shutdown'): void {
   sendToRenderer('power:event', { type: reason });
 }
 
+function handleDisplayOff(): void {
+  if (!runtimeSettings.autoOffOnDisplayOff) return;
+  suspendedByDisplay = true;
+  audioManager.stop();
+  driver.setSuspended(true);
+  driver.blackoutSync();
+  sendToRenderer('power:event', { type: 'display-off' });
+}
+
+function handleDisplayOn(): void {
+  if (!suspendedByDisplay && !runtimeSettings.autoOffOnDisplayOff) return;
+  suspendedByDisplay = false;
+  driver.setSuspended(false);
+  if (!driver.isConnected()) {
+    driver.connect();
+  }
+  if (runtimeSettings.autoRestoreOnWake) {
+    sendToRenderer('power:event', { type: 'display-on' });
+  }
+}
+
 function handleResume(): void {
+  suspendedByDisplay = false;
   driver.setSuspended(false);
   setTimeout(() => {
     if (!driver.isConnected()) {
@@ -359,6 +387,10 @@ function registerIpc(): void {
       ...runtimeSettings,
       ...settings,
     };
+    if (!runtimeSettings.autoOffOnDisplayOff && suspendedByDisplay) {
+      suspendedByDisplay = false;
+      driver.setSuspended(false);
+    }
     registerGlobalHotkeys();
 
     if (process.platform === 'win32') {
@@ -418,11 +450,16 @@ if (!gotSingleLock) {
     powerMonitor.on('suspend', () => handleSleepOrShutdown('suspend'));
     powerMonitor.on('resume', () => handleResume());
     powerMonitor.on('shutdown', () => handleSleepOrShutdown('shutdown'));
+
+    displayWatcher.on('off', () => handleDisplayOff());
+    displayWatcher.on('on', () => handleDisplayOn());
+    displayWatcher.start();
   });
 
   app.on('before-quit', () => {
     isQuitting = true;
     globalShortcut.unregisterAll();
+    displayWatcher.stop();
     audioManager.stop();
     if (runtimeSettings.autoOffOnSleepShutdown) {
       driver.blackoutSync();

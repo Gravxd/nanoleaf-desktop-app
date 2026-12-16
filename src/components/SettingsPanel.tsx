@@ -105,6 +105,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </div>
 
         <ToggleRow
+          title="Auto-disable lights when Displays turn off"
+          desc="Automatically turns off the lightstrip when Windows puts your monitors to sleep, and turns them back on when displays wake."
+          checked={settings.autoOffOnDisplayOff}
+          onToggle={() =>
+            onChange({
+              ...settings,
+              autoOffOnDisplayOff: !settings.autoOffOnDisplayOff,
+            })
+          }
+        />
+
+        <ToggleRow
           title="Auto-disable lights on PC Sleep & Shutdown"
           desc="Immediately sends a blackout command to the USB lightstrip when Windows sleeps, restarts, or shuts down."
           checked={settings.autoOffOnSleepShutdown}
