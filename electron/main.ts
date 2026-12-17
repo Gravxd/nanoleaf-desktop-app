@@ -15,6 +15,12 @@ import { NanoleafHidDriver } from './hid/driver';
 import { NativeAudioLoopbackManager } from './audio/manager';
 import { DisplayPowerWatcher } from './power/displayWatcher';
 import { LocalControlServer, type LocalApiCommand } from './ipc/localApi';
+import {
+  getStreamDeckStatus,
+  installStreamDeckPlugin,
+  restartStreamDeckApp,
+  uninstallStreamDeckPlugin,
+} from './ipc/streamDeckManager';
 import { loadPersistedData, savePersistedData } from './store';
 
 const WM_QUERYENDSESSION = 0x0011;
@@ -37,6 +43,7 @@ let trackedState: TrackedLightState = {
   brightness: 100,
   mode: 'effect',
 };
+let lastNonAudioMode = 'effect';
 
 interface RuntimeSettings {
   autoOffOnDisplayOff: boolean;
@@ -69,11 +76,7 @@ const localApi = new LocalControlServer({
     mode: trackedState.mode,
   }),
   onCommand: (cmd: LocalApiCommand) => {
-    const nextPower =
-      cmd === 'toggle_power' ? !trackedState.power : cmd === 'power_on';
-    trackedState.power = nextPower;
-
-    if (nextPower) {
+    const ensureAwake = () => {
       if (suspendedByDisplay) {
         suspendedByDisplay = false;
         driver.setSuspended(false);
@@ -81,11 +84,58 @@ const localApi = new LocalControlServer({
       if (!driver.isConnected()) {
         driver.connect();
       }
-      sendToRenderer('app:command', { type: 'power-on' });
-    } else {
-      audioManager.stop();
-      driver.blackoutSync();
-      sendToRenderer('app:command', { type: 'power-off' });
+    };
+
+    switch (cmd.type) {
+      case 'toggle_power':
+      case 'power_on':
+      case 'power_off': {
+        const nextPower =
+          cmd.type === 'toggle_power' ? !trackedState.power : cmd.type === 'power_on';
+        trackedState.power = nextPower;
+        if (nextPower) {
+          ensureAwake();
+          sendToRenderer('app:command', { type: 'power-on' });
+        } else {
+          audioManager.stop();
+          driver.blackoutSync();
+          sendToRenderer('app:command', { type: 'power-off' });
+        }
+        break;
+      }
+      case 'brightness_delta': {
+        const nextBrightness = Math.max(0, Math.min(100, trackedState.brightness + cmd.value));
+        trackedState.brightness = nextBrightness;
+        trackedState.power = nextBrightness > 0;
+        if (nextBrightness > 0) {
+          ensureAwake();
+        } else {
+          audioManager.stop();
+          driver.blackoutSync();
+        }
+        sendToRenderer('app:command', { type: 'brightness-delta', value: cmd.value });
+        break;
+      }
+      case 'next_preset': {
+        trackedState.power = true;
+        ensureAwake();
+        sendToRenderer('app:command', { type: 'next-preset' });
+        break;
+      }
+      case 'toggle_audio_sync': {
+        if (trackedState.power && trackedState.mode === 'audio') {
+          trackedState.mode = lastNonAudioMode || 'effect';
+        } else {
+          if (trackedState.mode !== 'audio') {
+            lastNonAudioMode = trackedState.mode;
+          }
+          trackedState.mode = 'audio';
+          trackedState.power = true;
+          ensureAwake();
+        }
+        sendToRenderer('app:command', { type: 'toggle-audio-sync' });
+        break;
+      }
     }
 
     return {
@@ -477,8 +527,16 @@ function registerIpc(): void {
     if (!summary || typeof summary !== 'object') return;
     if (typeof summary.power === 'boolean') trackedState.power = summary.power;
     if (typeof summary.brightness === 'number') trackedState.brightness = summary.brightness;
-    if (typeof summary.mode === 'string') trackedState.mode = summary.mode;
+    if (typeof summary.mode === 'string') {
+      trackedState.mode = summary.mode;
+      if (summary.mode !== 'audio') lastNonAudioMode = summary.mode;
+    }
   });
+
+  ipcMain.handle('streamdeck:status', () => getStreamDeckStatus(localApi.isRunning()));
+  ipcMain.handle('streamdeck:install', () => installStreamDeckPlugin(localApi.isRunning()));
+  ipcMain.handle('streamdeck:uninstall', () => uninstallStreamDeckPlugin(localApi.isRunning()));
+  ipcMain.handle('streamdeck:restart', () => restartStreamDeckApp(localApi.isRunning()));
 
   ipcMain.handle('system:isNanoleafRunning', () => checkNanoleafDesktopRunning());
   ipcMain.handle('system:killNanoleaf', () => killNanoleafDesktop());

@@ -3,8 +3,8 @@
   "UUID": "com.grav.nanoleaf",
   "Name": "Nanoleaf Control Panel",
   "Author": "Grav",
-  "Version": "1.0.2.0",
-  "Description": "Toggle your USB Nanoleaf PC lightstrip on or off directly from your Elgato Stream Deck.",
+  "Version": "1.0.3.0",
+  "Description": "Toggle lights, adjust brightness, cycle presets, switch Audio Sync, or trigger instant blackout for your USB Nanoleaf lightstrip right from Elgato Stream Deck.",
   "Category": "Nanoleaf",
   "CategoryIcon": "imgs/category-icon",
   "Icon": "imgs/plugin-icon",
@@ -27,7 +27,7 @@
     {
       "UUID": "com.grav.nanoleaf.power-toggle",
       "Name": "Toggle Lights",
-      "Tooltip": "Toggle your Nanoleaf lightstrip on or off",
+      "Tooltip": "Toggle your Nanoleaf lightstrip on or off with live state sync",
       "Icon": "imgs/toggle-action",
       "Controllers": ["Keypad"],
       "States": [
@@ -43,6 +43,93 @@
           "Title": "On",
           "TitleAlignment": "bottom",
           "FontSize": 11,
+          "FontStyle": "Bold"
+        }
+      ]
+    },
+    {
+      "UUID": "com.grav.nanoleaf.brightness-up",
+      "Name": "Brightness +",
+      "Tooltip": "Increase lightstrip brightness by 15%",
+      "Icon": "imgs/brightness-up-action",
+      "Controllers": ["Keypad"],
+      "States": [
+        {
+          "Image": "imgs/brightness-up",
+          "Title": "Bright +",
+          "TitleAlignment": "bottom",
+          "FontSize": 10,
+          "FontStyle": "Bold"
+        }
+      ]
+    },
+    {
+      "UUID": "com.grav.nanoleaf.brightness-down",
+      "Name": "Brightness -",
+      "Tooltip": "Decrease lightstrip brightness by 15%",
+      "Icon": "imgs/brightness-down-action",
+      "Controllers": ["Keypad"],
+      "States": [
+        {
+          "Image": "imgs/brightness-down",
+          "Title": "Bright -",
+          "TitleAlignment": "bottom",
+          "FontSize": 10,
+          "FontStyle": "Bold"
+        }
+      ]
+    },
+    {
+      "UUID": "com.grav.nanoleaf.next-preset",
+      "Name": "Next Preset",
+      "Tooltip": "Cycle to your next saved lighting preset",
+      "Icon": "imgs/next-preset-action",
+      "Controllers": ["Keypad"],
+      "States": [
+        {
+          "Image": "imgs/next-preset",
+          "Title": "Preset",
+          "TitleAlignment": "bottom",
+          "FontSize": 10,
+          "FontStyle": "Bold"
+        }
+      ]
+    },
+    {
+      "UUID": "com.grav.nanoleaf.audio-sync",
+      "Name": "Toggle Audio Sync",
+      "Tooltip": "Switch between Audio Sync reactive lighting and your previous lighting mode",
+      "Icon": "imgs/audio-action",
+      "Controllers": ["Keypad"],
+      "States": [
+        {
+          "Image": "imgs/audio-off",
+          "Title": "Audio",
+          "TitleAlignment": "bottom",
+          "FontSize": 10,
+          "FontStyle": "Bold"
+        },
+        {
+          "Image": "imgs/audio-on",
+          "Title": "Audio On",
+          "TitleAlignment": "bottom",
+          "FontSize": 10,
+          "FontStyle": "Bold"
+        }
+      ]
+    },
+    {
+      "UUID": "com.grav.nanoleaf.blackout",
+      "Name": "Blackout",
+      "Tooltip": "Turn off your Nanoleaf lightstrip immediately (great for Multi-Actions)",
+      "Icon": "imgs/blackout-action",
+      "Controllers": ["Keypad"],
+      "States": [
+        {
+          "Image": "imgs/blackout",
+          "Title": "Blackout",
+          "TitleAlignment": "bottom",
+          "FontSize": 10,
           "FontStyle": "Bold"
         }
       ]

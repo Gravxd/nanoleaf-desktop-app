@@ -9,7 +9,13 @@ const http = require("node:http");
 
 const API_HOST = "127.0.0.1";
 const API_PORT = 47822;
+
 const ACTION_POWER_TOGGLE = "com.grav.nanoleaf.power-toggle";
+const ACTION_BRIGHTNESS_UP = "com.grav.nanoleaf.brightness-up";
+const ACTION_BRIGHTNESS_DOWN = "com.grav.nanoleaf.brightness-down";
+const ACTION_NEXT_PRESET = "com.grav.nanoleaf.next-preset";
+const ACTION_AUDIO_SYNC = "com.grav.nanoleaf.audio-sync";
+const ACTION_BLACKOUT = "com.grav.nanoleaf.blackout";
 
 function parseArgs(argv) {
   const out = {};
@@ -210,33 +216,66 @@ if (!port || !pluginUUID || !registerEvent) {
   process.exit(1);
 }
 
-// Track visible Toggle Lights buttons and last rendered state per context to avoid redundant redraws
+// Track visible live-sync keys so we only poll when needed and avoid redundant redraws
 const toggleContexts = new Map();
+const audioContexts = new Map();
+const brightnessTimers = new Map();
 let pollTimer = null;
 
-function applyKeyVisual(context, state, title) {
-  const prev = toggleContexts.get(context);
+function applyKeyVisual(map, context, state, title) {
+  const prev = map.get(context);
   if (prev && prev.state === state && prev.title === title) return;
-  toggleContexts.set(context, { state, title });
+  map.set(context, { state, title });
   ws.sendJson({ event: "setState", context, payload: { state } });
   ws.sendJson({ event: "setTitle", context, payload: { title, target: 0 } });
 }
 
-async function syncToggleButtons() {
-  if (toggleContexts.size === 0) return;
+function applyStatusToLiveKeys(status) {
+  const isOn = Boolean(status.power);
+  const connected = status.connected !== false;
+
+  const powerState = isOn ? 1 : 0;
+  const powerTitle = !connected ? "No Strip" : isOn ? "On" : "Off";
+  for (const ctx of toggleContexts.keys()) {
+    applyKeyVisual(toggleContexts, ctx, powerState, powerTitle);
+  }
+
+  const audioOn = isOn && status.mode === "audio";
+  const audioState = audioOn ? 1 : 0;
+  const audioTitle = !connected ? "No Strip" : audioOn ? "Audio On" : "Audio";
+  for (const ctx of audioContexts.keys()) {
+    applyKeyVisual(audioContexts, ctx, audioState, audioTitle);
+  }
+}
+
+function markLiveKeysOffline() {
+  for (const ctx of toggleContexts.keys()) {
+    applyKeyVisual(toggleContexts, ctx, 0, "Offline");
+  }
+  for (const ctx of audioContexts.keys()) {
+    applyKeyVisual(audioContexts, ctx, 0, "Offline");
+  }
+}
+
+async function syncLiveKeys() {
+  if (toggleContexts.size === 0 && audioContexts.size === 0) return;
   try {
     const status = await nanoleafRequest("GET", "/status");
-    const isOn = Boolean(status.power);
-    const state = isOn ? 1 : 0;
-    const title = status.connected === false ? "No Strip" : isOn ? "On" : "Off";
-    for (const context of toggleContexts.keys()) {
-      applyKeyVisual(context, state, title);
-    }
+    applyStatusToLiveKeys(status);
   } catch {
-    for (const context of toggleContexts.keys()) {
-      applyKeyVisual(context, 0, "Offline");
-    }
+    markLiveKeysOffline();
   }
+}
+
+function flashTitle(context, tempTitle, resetTitle) {
+  const existing = brightnessTimers.get(context);
+  if (existing) clearTimeout(existing);
+  ws.sendJson({ event: "setTitle", context, payload: { title: tempTitle, target: 0 } });
+  const t = setTimeout(() => {
+    brightnessTimers.delete(context);
+    ws.sendJson({ event: "setTitle", context, payload: { title: resetTitle, target: 0 } });
+  }, 1400);
+  brightnessTimers.set(context, t);
 }
 
 const ws = new MiniWebSocket(
@@ -247,35 +286,65 @@ const ws = new MiniWebSocket(
     if (event === "willAppear") {
       if (action === ACTION_POWER_TOGGLE) {
         toggleContexts.set(context, null);
-        syncToggleButtons();
+        syncLiveKeys();
+      } else if (action === ACTION_AUDIO_SYNC) {
+        audioContexts.set(context, null);
+        syncLiveKeys();
       }
     } else if (event === "willDisappear") {
       toggleContexts.delete(context);
+      audioContexts.delete(context);
+      const t = brightnessTimers.get(context);
+      if (t) {
+        clearTimeout(t);
+        brightnessTimers.delete(context);
+      }
     } else if (event === "keyDown") {
-      if (action === ACTION_POWER_TOGGLE) {
-        try {
+      try {
+        if (action === ACTION_POWER_TOGGLE) {
+          const res = await nanoleafRequest("POST", "/command", { type: "toggle_power" });
+          applyStatusToLiveKeys(res);
+        } else if (action === ACTION_BRIGHTNESS_UP) {
           const res = await nanoleafRequest("POST", "/command", {
-            type: "toggle_power",
+            type: "brightness_delta",
+            value: 15,
           });
-          const isOn = Boolean(res.power);
-          const state = isOn ? 1 : 0;
-          const title = res.connected === false ? "No Strip" : isOn ? "On" : "Off";
-          for (const ctx of toggleContexts.keys()) {
-            applyKeyVisual(ctx, state, title);
-          }
-        } catch {
-          ws.sendJson({ event: "showAlert", context });
-          applyKeyVisual(context, 0, "Offline");
+          applyStatusToLiveKeys(res);
+          flashTitle(context, `${res.brightness ?? 100}%`, "Bright +");
+        } else if (action === ACTION_BRIGHTNESS_DOWN) {
+          const res = await nanoleafRequest("POST", "/command", {
+            type: "brightness_delta",
+            value: -15,
+          });
+          applyStatusToLiveKeys(res);
+          flashTitle(context, `${res.brightness ?? 0}%`, "Bright -");
+        } else if (action === ACTION_NEXT_PRESET) {
+          const res = await nanoleafRequest("POST", "/command", { type: "next_preset" });
+          applyStatusToLiveKeys(res);
+          ws.sendJson({ event: "showOk", context });
+        } else if (action === ACTION_AUDIO_SYNC) {
+          const res = await nanoleafRequest("POST", "/command", { type: "toggle_audio_sync" });
+          applyStatusToLiveKeys(res);
+        } else if (action === ACTION_BLACKOUT) {
+          const res = await nanoleafRequest("POST", "/command", { type: "power_off" });
+          applyStatusToLiveKeys(res);
+          ws.sendJson({ event: "showOk", context });
+        }
+      } catch {
+        ws.sendJson({ event: "showAlert", context });
+        if (action === ACTION_POWER_TOGGLE || action === ACTION_AUDIO_SYNC) {
+          markLiveKeysOffline();
         }
       }
     }
   },
   () => {
     ws.sendJson({ event: registerEvent, uuid: pluginUUID });
-    pollTimer = setInterval(syncToggleButtons, 1000);
+    pollTimer = setInterval(syncLiveKeys, 1000);
   },
   () => {
     if (pollTimer) clearInterval(pollTimer);
+    for (const t of brightnessTimers.values()) clearTimeout(t);
     process.exit(0);
   }
 );

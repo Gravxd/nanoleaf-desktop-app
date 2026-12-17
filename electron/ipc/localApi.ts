@@ -7,7 +7,13 @@ export interface LocalApiStatus {
   mode: string;
 }
 
-export type LocalApiCommand = 'toggle_power' | 'power_on' | 'power_off';
+export type LocalApiCommand =
+  | { type: 'toggle_power' }
+  | { type: 'power_on' }
+  | { type: 'power_off' }
+  | { type: 'brightness_delta'; value: number }
+  | { type: 'next_preset' }
+  | { type: 'toggle_audio_sync' };
 
 interface LocalApiHandlers {
   getStatus: () => LocalApiStatus;
@@ -28,16 +34,39 @@ function sendJson(res: http.ServerResponse, statusCode: number, body: unknown): 
   res.end(payload);
 }
 
+function parseCommand(parsed: { type?: unknown; value?: unknown }): LocalApiCommand | null {
+  switch (parsed.type) {
+    case 'toggle_power':
+    case 'power_on':
+    case 'power_off':
+    case 'next_preset':
+    case 'toggle_audio_sync':
+      return { type: parsed.type };
+    case 'brightness_delta': {
+      const val = Number(parsed.value);
+      if (!Number.isFinite(val) || val === 0 || Math.abs(val) > 100) return null;
+      return { type: 'brightness_delta', value: Math.round(val) };
+    }
+    default:
+      return null;
+  }
+}
+
 /**
  * Loopback-only HTTP IPC server (127.0.0.1:47822) for local integrations such
  * as the Elgato Stream Deck plugin. Rejects browser-originated requests.
  */
 export class LocalControlServer {
   private server: http.Server | null = null;
+  private listening = false;
   private readonly handlers: LocalApiHandlers;
 
   constructor(handlers: LocalApiHandlers) {
     this.handlers = handlers;
+  }
+
+  isRunning(): boolean {
+    return this.listening && this.server !== null;
   }
 
   start(): void {
@@ -75,9 +104,9 @@ export class LocalControlServer {
           if (res.writableEnded) return;
           try {
             const raw = Buffer.concat(chunks).toString('utf8');
-            const parsed = JSON.parse(raw || '{}') as { type?: unknown };
-            const cmd = parsed.type;
-            if (cmd !== 'toggle_power' && cmd !== 'power_on' && cmd !== 'power_off') {
+            const parsed = JSON.parse(raw || '{}') as { type?: unknown; value?: unknown };
+            const cmd = parseCommand(parsed);
+            if (!cmd) {
               sendJson(res, 400, { ok: false, error: 'Unknown command' });
               return;
             }
@@ -93,8 +122,16 @@ export class LocalControlServer {
       sendJson(res, 404, { ok: false, error: 'Not found' });
     });
 
+    srv.on('listening', () => {
+      this.listening = true;
+    });
+
+    srv.on('close', () => {
+      this.listening = false;
+    });
+
     srv.on('error', () => {
-      // Never crash the app if the port is temporarily unavailable
+      this.listening = false;
     });
 
     srv.listen(LOCAL_API_PORT, LOCAL_API_HOST);
@@ -108,6 +145,7 @@ export class LocalControlServer {
     } catch {
       // Ignore already closed
     }
+    this.listening = false;
     this.server = null;
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "nanoleaf-control-panel",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Fast, open-source Windows control panel for USB-connected Nanoleaf PC lightstrips.",
   "author": "Grav",
   "license": "MIT",
@@ -40,6 +40,11 @@
       {
         "from": "build/icon.ico",
         "to": "icon.ico"
+      },
+      {
+        "from": "streamdeck-plugin/com.grav.nanoleaf.sdPlugin",
+        "to": "streamdeck/com.grav.nanoleaf.sdPlugin",
+        "filter": ["**/*"]
       }
     ],
     "asarUnpack": [

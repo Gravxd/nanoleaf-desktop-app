@@ -5,6 +5,7 @@ import {
   Bookmark,
   Clock,
   Layers,
+  LayoutGrid,
   Minus,
   Palette,
   Power,
@@ -43,9 +44,10 @@ import { GradientPanel } from './components/GradientPanel';
 import { EffectsPanel } from './components/EffectsPanel';
 import { AudioPanel, type AudioPanelHandle } from './components/AudioPanel';
 import { PresetsPanel } from './components/PresetsPanel';
+import { StreamDeckPanel } from './components/StreamDeckPanel';
 import { SettingsPanel } from './components/SettingsPanel';
 
-type NavTab = LightingMode | 'presets' | 'settings';
+type NavTab = LightingMode | 'presets' | 'streamdeck' | 'settings';
 
 const NAV_ITEMS: Array<{
   id: NavTab;
@@ -57,6 +59,7 @@ const NAV_ITEMS: Array<{
   { id: 'solid', label: 'Solid & White', icon: Palette },
   { id: 'gradient', label: 'Gradient', icon: Layers },
   { id: 'presets', label: 'Presets', icon: Bookmark },
+  { id: 'streamdeck', label: 'Stream Deck', icon: LayoutGrid },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
@@ -98,6 +101,7 @@ export const App: React.FC = () => {
   const presetsRef = useRef(presets);
   const activeTabRef = useRef(activeTab);
   const presetCycleRef = useRef(0);
+  const lastNonAudioModeRef = useRef<LightingMode>('effect');
   const powerBeforeSleepRef = useRef<boolean | null>(null);
   const audioEngineRef = useRef<AudioReactiveEngine>(new AudioReactiveEngine());
   const stripPreviewRef = useRef<StripPreviewHandle | null>(null);
@@ -244,6 +248,9 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!storeLoadedRef.current) return;
+    if (state.mode !== 'audio') {
+      lastNonAudioModeRef.current = state.mode;
+    }
     window.nanoleaf.syncState({
       power: state.power,
       brightness: state.brightness,
@@ -338,19 +345,35 @@ export const App: React.FC = () => {
         dirtyRef.current = true;
       } else if (cmd.type === 'brightness-delta' && typeof cmd.value === 'number') {
         const delta = cmd.value;
+        powerBeforeSleepRef.current = null;
         setState((prev) => {
           const next = clamp(prev.brightness + delta, 0, 100);
           return { ...prev, brightness: next, power: next > 0 };
         });
+        dirtyRef.current = true;
       } else if (cmd.type === 'next-preset') {
+        powerBeforeSleepRef.current = null;
         const list = presetsRef.current;
         if (list.length > 0) {
           presetCycleRef.current = (presetCycleRef.current + 1) % list.length;
           applyPreset(list[presetCycleRef.current]);
         }
+        dirtyRef.current = true;
       } else if (cmd.type === 'apply-preset' && typeof cmd.value === 'string') {
         const found = presetsRef.current.find((p) => p.id === cmd.value);
         if (found) applyPreset(found);
+      } else if (cmd.type === 'toggle-audio-sync') {
+        powerBeforeSleepRef.current = null;
+        setState((prev) => {
+          if (prev.power && prev.mode === 'audio') {
+            return { ...prev, mode: lastNonAudioModeRef.current };
+          }
+          if (prev.mode !== 'audio') {
+            lastNonAudioModeRef.current = prev.mode;
+          }
+          return { ...prev, power: true, mode: 'audio' };
+        });
+        dirtyRef.current = true;
       }
     });
 
@@ -842,6 +865,8 @@ export const App: React.FC = () => {
               onDelete={(id) => setPresets((prev) => prev.filter((p) => p.id !== id))}
             />
           )}
+
+          {activeTab === 'streamdeck' && <StreamDeckPanel />}
 
           {activeTab === 'settings' && (
             <SettingsPanel

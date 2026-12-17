@@ -167,8 +167,27 @@ export interface AppCommandEvent {
     | 'power-off'
     | 'brightness-delta'
     | 'next-preset'
-    | 'apply-preset';
+    | 'apply-preset'
+    | 'toggle-audio-sync';
   value?: string | number;
+}
+
+export interface StreamDeckStatus {
+  streamDeckDetected: boolean;
+  streamDeckRunning: boolean;
+  pluginInstalled: boolean;
+  installedVersion: string | null;
+  bundledVersion: string | null;
+  updateAvailable: boolean;
+  apiActive: boolean;
+  apiPort: number;
+}
+
+export interface StreamDeckActionResult {
+  ok: boolean;
+  error?: string;
+  restartedStreamDeck?: boolean;
+  status: StreamDeckStatus;
 }
 
 export interface AudioFrameData {
@@ -211,6 +230,11 @@ export interface NanoleafBridge {
   syncState: (summary: { power: boolean; brightness: number; mode: string }) => void;
   isNanoleafDesktopRunning: () => Promise<boolean>;
   killNanoleafDesktop: () => Promise<boolean>;
+
+  getStreamDeckStatus: () => Promise<StreamDeckStatus>;
+  installStreamDeckPlugin: () => Promise<StreamDeckActionResult>;
+  uninstallStreamDeckPlugin: () => Promise<StreamDeckActionResult>;
+  restartStreamDeck: () => Promise<StreamDeckActionResult>;
 
   onDeviceChanged: (cb: (info: DeviceInfo) => void) => () => void;
   onButtonPress: (cb: (ev: HardwareButtonEvent) => void) => () => void;

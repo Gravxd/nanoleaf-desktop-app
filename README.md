@@ -47,7 +47,7 @@ I added a Nanoleaf lightstrip to the back of my monitor and quickly got fed up w
   - Static modes (Solid, Static Gradient, Power Off) send **one** USB frame on change and sit at **0 USB writes/sec**.
   - Passive Windows Registry lookup opens **only** the Nanoleaf USB interface — it never enumerates or pokes unrelated USB peripherals or headsets.
   - Pre-allocated HID buffers, 256-entry RGB gamma/gain lookup tables, and canvas previews that pause completely when minimized to the tray.
-- **5 UI Themes & Quality-of-Life Extras** — Switch between *Obsidian Cyan, Midnight Violet, Carbon Studio, Emerald Pulse,* and *Crimson Ember*, plus smooth light crossfades, saved presets (accessible straight from the system tray), a sleep timer, optional global hotkeys, inline controller button support, and an **Elgato Stream Deck plugin** (`Toggle Lights` with live On/Off key state sync).
+- **5 UI Themes & Quality-of-Life Extras** — Switch between *Obsidian Cyan, Midnight Violet, Carbon Studio, Emerald Pulse,* and *Crimson Ember*, plus smooth light crossfades, saved presets (accessible straight from the system tray), a sleep timer, optional global hotkeys, inline controller button support, and an **optional Elgato Stream Deck plugin** with one-click install/uninstall inside the app (**Toggle Lights, Brightness +/-, Next Preset, Toggle Audio Sync, Blackout**).
 
 ---
 

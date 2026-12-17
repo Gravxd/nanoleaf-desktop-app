@@ -35,6 +35,12 @@ contextBridge.exposeInMainWorld('nanoleaf', {
   isNanoleafDesktopRunning: () => ipcRenderer.invoke('system:isNanoleafRunning'),
   killNanoleafDesktop: () => ipcRenderer.invoke('system:killNanoleaf'),
 
+  // Stream Deck plugin management
+  getStreamDeckStatus: () => ipcRenderer.invoke('streamdeck:status'),
+  installStreamDeckPlugin: () => ipcRenderer.invoke('streamdeck:install'),
+  uninstallStreamDeckPlugin: () => ipcRenderer.invoke('streamdeck:uninstall'),
+  restartStreamDeck: () => ipcRenderer.invoke('streamdeck:restart'),
+
   // Main -> Renderer events
   onDeviceChanged: (cb: (info: unknown) => void) => {
     const listener = (_: unknown, info: unknown) => cb(info);
