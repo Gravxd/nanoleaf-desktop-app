@@ -220,50 +220,53 @@ if (!port || !pluginUUID || !registerEvent) {
 const toggleContexts = new Map();
 const audioContexts = new Map();
 const brightnessTimers = new Map();
+let lastStatus = null;
 let pollTimer = null;
 
-function applyKeyVisual(map, context, state, title) {
+function applyKeyVisual(map, context, state, title, force = false) {
   const prev = map.get(context);
-  if (prev && prev.state === state && prev.title === title) return;
+  if (!force && prev && prev.state === state && prev.title === title) return;
   map.set(context, { state, title });
   ws.sendJson({ event: "setState", context, payload: { state } });
   ws.sendJson({ event: "setTitle", context, payload: { title, target: 0 } });
 }
 
-function applyStatusToLiveKeys(status) {
+function applyStatusToLiveKeys(status, force = false) {
+  lastStatus = status;
   const isOn = Boolean(status.power);
   const connected = status.connected !== false;
 
   const powerState = isOn ? 1 : 0;
   const powerTitle = !connected ? "No Strip" : isOn ? "On" : "Off";
   for (const ctx of toggleContexts.keys()) {
-    applyKeyVisual(toggleContexts, ctx, powerState, powerTitle);
+    applyKeyVisual(toggleContexts, ctx, powerState, powerTitle, force);
   }
 
   const audioOn = isOn && status.mode === "audio";
   const audioState = audioOn ? 1 : 0;
   const audioTitle = !connected ? "No Strip" : audioOn ? "Audio On" : "Audio";
   for (const ctx of audioContexts.keys()) {
-    applyKeyVisual(audioContexts, ctx, audioState, audioTitle);
+    applyKeyVisual(audioContexts, ctx, audioState, audioTitle, force);
   }
 }
 
-function markLiveKeysOffline() {
+function markLiveKeysOffline(force = false) {
+  lastStatus = null;
   for (const ctx of toggleContexts.keys()) {
-    applyKeyVisual(toggleContexts, ctx, 0, "Offline");
+    applyKeyVisual(toggleContexts, ctx, 0, "Offline", force);
   }
   for (const ctx of audioContexts.keys()) {
-    applyKeyVisual(audioContexts, ctx, 0, "Offline");
+    applyKeyVisual(audioContexts, ctx, 0, "Offline", force);
   }
 }
 
-async function syncLiveKeys() {
+async function syncLiveKeys(force = false) {
   if (toggleContexts.size === 0 && audioContexts.size === 0) return;
   try {
     const status = await nanoleafRequest("GET", "/status");
-    applyStatusToLiveKeys(status);
+    applyStatusToLiveKeys(status, force);
   } catch {
-    markLiveKeysOffline();
+    markLiveKeysOffline(force);
   }
 }
 
@@ -286,10 +289,10 @@ const ws = new MiniWebSocket(
     if (event === "willAppear") {
       if (action === ACTION_POWER_TOGGLE) {
         toggleContexts.set(context, null);
-        syncLiveKeys();
+        syncLiveKeys(true);
       } else if (action === ACTION_AUDIO_SYNC) {
         audioContexts.set(context, null);
-        syncLiveKeys();
+        syncLiveKeys(true);
       }
     } else if (event === "willDisappear") {
       toggleContexts.delete(context);
@@ -299,48 +302,56 @@ const ws = new MiniWebSocket(
         clearTimeout(t);
         brightnessTimers.delete(context);
       }
+    } else if (event === "keyUp") {
+      // Stream Deck auto-flips 2-state keys on keyUp; re-assert authoritative state immediately
+      if (action === ACTION_POWER_TOGGLE || action === ACTION_AUDIO_SYNC) {
+        if (lastStatus) {
+          applyStatusToLiveKeys(lastStatus, true);
+        }
+        setTimeout(() => syncLiveKeys(true), 120);
+      }
     } else if (event === "keyDown") {
       try {
         if (action === ACTION_POWER_TOGGLE) {
           const res = await nanoleafRequest("POST", "/command", { type: "toggle_power" });
-          applyStatusToLiveKeys(res);
+          applyStatusToLiveKeys(res, true);
         } else if (action === ACTION_BRIGHTNESS_UP) {
           const res = await nanoleafRequest("POST", "/command", {
             type: "brightness_delta",
             value: 15,
           });
-          applyStatusToLiveKeys(res);
+          applyStatusToLiveKeys(res, true);
           flashTitle(context, `${res.brightness ?? 100}%`, "Bright +");
         } else if (action === ACTION_BRIGHTNESS_DOWN) {
           const res = await nanoleafRequest("POST", "/command", {
             type: "brightness_delta",
             value: -15,
           });
-          applyStatusToLiveKeys(res);
+          applyStatusToLiveKeys(res, true);
           flashTitle(context, `${res.brightness ?? 0}%`, "Bright -");
         } else if (action === ACTION_NEXT_PRESET) {
           const res = await nanoleafRequest("POST", "/command", { type: "next_preset" });
-          applyStatusToLiveKeys(res);
+          applyStatusToLiveKeys(res, true);
           ws.sendJson({ event: "showOk", context });
         } else if (action === ACTION_AUDIO_SYNC) {
           const res = await nanoleafRequest("POST", "/command", { type: "toggle_audio_sync" });
-          applyStatusToLiveKeys(res);
+          applyStatusToLiveKeys(res, true);
         } else if (action === ACTION_BLACKOUT) {
           const res = await nanoleafRequest("POST", "/command", { type: "power_off" });
-          applyStatusToLiveKeys(res);
+          applyStatusToLiveKeys(res, true);
           ws.sendJson({ event: "showOk", context });
         }
       } catch {
         ws.sendJson({ event: "showAlert", context });
         if (action === ACTION_POWER_TOGGLE || action === ACTION_AUDIO_SYNC) {
-          markLiveKeysOffline();
+          markLiveKeysOffline(true);
         }
       }
     }
   },
   () => {
     ws.sendJson({ event: registerEvent, uuid: pluginUUID });
-    pollTimer = setInterval(syncLiveKeys, 1000);
+    pollTimer = setInterval(() => syncLiveKeys(false), 1000);
   },
   () => {
     if (pollTimer) clearInterval(pollTimer);

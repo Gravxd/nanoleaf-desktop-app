@@ -1,6 +1,6 @@
 {
   "name": "nanoleaf-control-panel",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Fast, open-source Windows control panel for USB-connected Nanoleaf PC lightstrips.",
   "author": "Grav",
   "license": "MIT",

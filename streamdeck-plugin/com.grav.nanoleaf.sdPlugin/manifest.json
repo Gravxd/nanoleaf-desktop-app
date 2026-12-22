@@ -3,7 +3,7 @@
   "UUID": "com.grav.nanoleaf",
   "Name": "Nanoleaf Control Panel",
   "Author": "Grav",
-  "Version": "1.0.4.0",
+  "Version": "1.0.5.0",
   "Description": "Toggle lights, adjust brightness, cycle presets, switch Audio Sync, or trigger instant blackout for your USB Nanoleaf lightstrip right from Elgato Stream Deck.",
   "Category": "Nanoleaf",
   "CategoryIcon": "imgs/category-icon",
