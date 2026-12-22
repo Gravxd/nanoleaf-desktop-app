@@ -22,6 +22,7 @@ import {
   uninstallStreamDeckPlugin,
 } from './ipc/streamDeckManager';
 import { loadPersistedData, savePersistedData } from './store';
+import { AppUpdater } from './updater';
 
 const WM_QUERYENDSESSION = 0x0011;
 const WM_ENDSESSION = 0x0016;
@@ -29,6 +30,7 @@ const WM_ENDSESSION = 0x0016;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
+let isUpdating = false;
 let suspendedByDisplay = false;
 let trayPresets: Array<{ id: string; name: string }> = [];
 
@@ -68,6 +70,7 @@ let runtimeSettings: RuntimeSettings = {
 const driver = new NanoleafHidDriver();
 const audioManager = new NativeAudioLoopbackManager();
 const displayWatcher = new DisplayPowerWatcher();
+const updater = new AppUpdater();
 const localApi = new LocalControlServer({
   getStatus: () => ({
     power: trackedState.power,
@@ -538,6 +541,22 @@ function registerIpc(): void {
   ipcMain.handle('streamdeck:uninstall', () => uninstallStreamDeckPlugin(localApi.isRunning()));
   ipcMain.handle('streamdeck:restart', () => restartStreamDeckApp(localApi.isRunning()));
 
+  // Opt-in GitHub Releases updater & changelog links
+  ipcMain.handle('updater:getVersion', () => app.getVersion());
+  ipcMain.handle('updater:getState', () => updater.getState());
+  ipcMain.handle('updater:check', () => updater.checkForUpdates(false));
+  ipcMain.handle('updater:download', () => updater.downloadUpdate());
+  ipcMain.handle('updater:install', () =>
+    updater.installAndRestart(() => {
+      isQuitting = true;
+      isUpdating = true;
+    })
+  );
+  ipcMain.handle('updater:openRelease', (_event, url?: unknown) =>
+    updater.openReleasePage(typeof url === 'string' ? url : undefined)
+  );
+  updater.on('state', (nextState) => sendToRenderer('updater:state', nextState));
+
   ipcMain.handle('system:isNanoleafRunning', () => checkNanoleafDesktopRunning());
   ipcMain.handle('system:killNanoleaf', () => killNanoleafDesktop());
 
@@ -579,6 +598,11 @@ if (!gotSingleLock) {
     displayWatcher.start();
 
     localApi.start();
+
+    // Quietly check for a newer release after startup (never downloads without user confirmation)
+    setTimeout(() => {
+      void updater.checkForUpdates(true);
+    }, 4500);
   });
 
   app.on('before-quit', () => {
@@ -587,7 +611,7 @@ if (!gotSingleLock) {
     localApi.stop();
     displayWatcher.stop();
     audioManager.stop();
-    if (runtimeSettings.autoOffOnSleepShutdown) {
+    if (runtimeSettings.autoOffOnSleepShutdown && !isUpdating) {
       driver.blackoutSync();
     }
     driver.destroy();

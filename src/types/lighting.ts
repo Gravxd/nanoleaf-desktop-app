@@ -190,6 +190,35 @@ export interface StreamDeckActionResult {
   status: StreamDeckStatus;
 }
 
+export type UpdateState =
+  | { state: 'idle'; currentVersion: string }
+  | { state: 'checking'; currentVersion: string }
+  | { state: 'up_to_date'; currentVersion: string }
+  | {
+      state: 'available';
+      currentVersion: string;
+      version: string;
+      notes: string;
+      releaseUrl: string;
+    }
+  | {
+      state: 'downloading';
+      currentVersion: string;
+      version: string;
+      percent: number;
+      transferred: number;
+      total: number;
+    }
+  | { state: 'verifying'; currentVersion: string; version: string }
+  | {
+      state: 'ready';
+      currentVersion: string;
+      version: string;
+      notes: string;
+      releaseUrl: string;
+    }
+  | { state: 'error'; currentVersion: string; message: string };
+
 export interface AudioFrameData {
   active: boolean;
   bins: Float32Array;
@@ -219,11 +248,13 @@ export interface NanoleafBridge {
     state?: Partial<LightingState>;
     settings?: Partial<AppSettings>;
     presets?: Preset[];
+    lastSeenVersion?: string;
   }>;
   saveStore: (patch: {
     state?: LightingState;
     settings?: AppSettings;
     presets?: Preset[];
+    lastSeenVersion?: string;
   }) => Promise<boolean>;
   applySettings: (settings: AppSettings) => Promise<boolean>;
   updateTrayPresets: (presets: Array<{ id: string; name: string }>) => void;
@@ -235,6 +266,14 @@ export interface NanoleafBridge {
   installStreamDeckPlugin: () => Promise<StreamDeckActionResult>;
   uninstallStreamDeckPlugin: () => Promise<StreamDeckActionResult>;
   restartStreamDeck: () => Promise<StreamDeckActionResult>;
+
+  getAppVersion: () => Promise<string>;
+  getUpdateState: () => Promise<UpdateState>;
+  checkForUpdates: () => Promise<UpdateState>;
+  downloadUpdate: () => Promise<UpdateState>;
+  installUpdate: () => Promise<{ ok: boolean; error?: string }>;
+  openReleasePage: (url?: string) => Promise<boolean>;
+  onUpdateState: (cb: (state: UpdateState) => void) => () => void;
 
   onDeviceChanged: (cb: (info: DeviceInfo) => void) => () => void;
   onButtonPress: (cb: (ev: HardwareButtonEvent) => void) => () => void;

@@ -37,7 +37,7 @@ jobs:
       - name: Build self-contained WASAPI audio helper & Windows installer
         run: npm run dist
 
-      - name: Stage release assets & SHA256 checksums
+      - name: Stage release assets, latest.json & SHA256 checksums
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path "release-assets" -Force | Out-Null
@@ -55,7 +55,19 @@ jobs:
             "$exeHash  $($exe.Name)"
             "$sdHash  Nanoleaf-Control-Panel.streamDeckPlugin"
           ) | Out-File -FilePath "release-assets\SHA256SUMS.txt" -Encoding ascii
-          Write-Host "Prepared release assets: $($exe.Name), Nanoleaf-Control-Panel.streamDeckPlugin"
+
+          $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+          $ver = $pkg.version
+          $commitSubject = (git log -1 --pretty=%s).Trim()
+          $manifest = [ordered]@{
+            version    = $ver
+            notes      = $commitSubject
+            url        = "https://github.com/Gravxd/nanoleaf-desktop-app/releases/download/v$ver/$($exe.Name)"
+            releaseUrl = "https://github.com/Gravxd/nanoleaf-desktop-app/releases/tag/v$ver"
+            sha256     = $exeHash
+          }
+          $manifest | ConvertTo-Json -Depth 4 | Out-File -FilePath "release-assets\latest.json" -Encoding utf8
+          Write-Host "Prepared release assets: $($exe.Name), Nanoleaf-Control-Panel.streamDeckPlugin, latest.json (v$ver)"
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')

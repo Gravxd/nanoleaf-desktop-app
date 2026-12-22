@@ -23,6 +23,7 @@ import type {
   LightingMode,
   LightingState,
   Preset,
+  UpdateState,
 } from './types/lighting';
 import {
   BUILTIN_PRESETS,
@@ -46,6 +47,9 @@ import { AudioPanel, type AudioPanelHandle } from './components/AudioPanel';
 import { PresetsPanel } from './components/PresetsPanel';
 import { StreamDeckPanel } from './components/StreamDeckPanel';
 import { SettingsPanel } from './components/SettingsPanel';
+import { UpdateBanner } from './components/UpdateBanner';
+import { ChangelogModal } from './components/ChangelogModal';
+import { compareVersions } from './changelog';
 
 type NavTab = LightingMode | 'presets' | 'streamdeck' | 'settings';
 
@@ -94,6 +98,14 @@ export const App: React.FC = () => {
   const [highlightCorner, setHighlightCorner] = useState<
     keyof Pick<CornerCalibration, 'topLeft' | 'topRight' | 'bottomRight' | 'bottomLeft'> | null
   >(null);
+  const [appVersion, setAppVersion] = useState<string>('1.0.6');
+  const [updateState, setUpdateState] = useState<UpdateState>({
+    state: 'idle',
+    currentVersion: '1.0.6',
+  });
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
+  const [previousVersion, setPreviousVersion] = useState<string | null>(null);
 
   const stateRef = useRef(state);
   const settingsRef = useRef(settings);
@@ -157,17 +169,28 @@ export const App: React.FC = () => {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [dev, stored, running, sessions] = await Promise.all([
+      const [dev, stored, running, sessions, currentVer, initialUpdate] = await Promise.all([
         window.nanoleaf.getDevice(),
         window.nanoleaf.loadStore(),
         window.nanoleaf.isNanoleafDesktopRunning(),
         window.nanoleaf.listAudioSessions(),
+        window.nanoleaf.getAppVersion(),
+        window.nanoleaf.getUpdateState(),
       ]);
       if (cancelled) return;
 
       setDevice(dev);
       setNanoleafRunning(running);
       setAudioSessions(sessions);
+      setAppVersion(currentVer);
+      setUpdateState(initialUpdate);
+
+      if (stored.lastSeenVersion && compareVersions(currentVer, stored.lastSeenVersion) > 0) {
+        setPreviousVersion(stored.lastSeenVersion);
+        setChangelogOpen(true);
+      } else if (stored.lastSeenVersion !== currentVer) {
+        window.nanoleaf.saveStore({ lastSeenVersion: currentVer });
+      }
 
       const ledCount = dev.ledCount || 75;
       const defaultState = createDefaultState();
@@ -387,6 +410,13 @@ export const App: React.FC = () => {
       setAudioError(status.error);
     });
 
+    const unsubUpdate = window.nanoleaf.onUpdateState((next) => {
+      setUpdateState(next);
+      if (next.state === 'available' || next.state === 'ready') {
+        setUpdateBannerDismissed(false);
+      }
+    });
+
     return () => {
       unsubDev();
       unsubBtn();
@@ -394,6 +424,7 @@ export const App: React.FC = () => {
       unsubCmd();
       unsubBins();
       unsubAudioStatus();
+      unsubUpdate();
     };
   }, [applyPreset]);
 
@@ -769,6 +800,15 @@ export const App: React.FC = () => {
 
         {/* Main Content */}
         <main className="flex-1 overflow-y-auto p-6 space-y-5">
+          <UpdateBanner
+            updateState={updateState}
+            dismissed={updateBannerDismissed}
+            onDismiss={() => setUpdateBannerDismissed(true)}
+            onDownload={() => void window.nanoleaf.downloadUpdate()}
+            onInstall={() => void window.nanoleaf.installUpdate()}
+            onOpenGitHub={(url) => void window.nanoleaf.openReleasePage(url)}
+          />
+
           {(nanoleafRunning || (!device.connected && device.error)) && (
             <div className="rounded-2xl border border-amber-400/35 bg-amber-500/12 px-4 py-3 flex items-center justify-between gap-4">
               <div className="flex items-center gap-3 text-[13px] text-amber-100">
@@ -872,13 +912,37 @@ export const App: React.FC = () => {
             <SettingsPanel
               device={device}
               settings={settings}
+              appVersion={appVersion}
+              updateState={updateState}
               onChange={setSettings}
               onReconnect={() => window.nanoleaf.reconnectDevice().then(setDevice)}
               onHighlightCorner={setHighlightCorner}
+              onCheckUpdates={() => {
+                setUpdateBannerDismissed(false);
+                void window.nanoleaf.checkForUpdates();
+              }}
+              onDownloadUpdate={() => void window.nanoleaf.downloadUpdate()}
+              onInstallUpdate={() => void window.nanoleaf.installUpdate()}
+              onOpenChangelog={() => {
+                setPreviousVersion(null);
+                setChangelogOpen(true);
+              }}
+              onOpenGitHub={(url) => void window.nanoleaf.openReleasePage(url)}
             />
           )}
         </main>
       </div>
+
+      <ChangelogModal
+        open={changelogOpen}
+        currentVersion={appVersion}
+        previousVersion={previousVersion}
+        onClose={() => {
+          setChangelogOpen(false);
+          window.nanoleaf.saveStore({ lastSeenVersion: appVersion });
+        }}
+        onOpenGitHub={(url) => void window.nanoleaf.openReleasePage(url)}
+      />
     </div>
   );
 };

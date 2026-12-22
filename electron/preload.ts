@@ -41,6 +41,19 @@ contextBridge.exposeInMainWorld('nanoleaf', {
   uninstallStreamDeckPlugin: () => ipcRenderer.invoke('streamdeck:uninstall'),
   restartStreamDeck: () => ipcRenderer.invoke('streamdeck:restart'),
 
+  // Opt-in app updates & GitHub release links
+  getAppVersion: () => ipcRenderer.invoke('updater:getVersion'),
+  getUpdateState: () => ipcRenderer.invoke('updater:getState'),
+  checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+  downloadUpdate: () => ipcRenderer.invoke('updater:download'),
+  installUpdate: () => ipcRenderer.invoke('updater:install'),
+  openReleasePage: (url?: string) => ipcRenderer.invoke('updater:openRelease', url),
+  onUpdateState: (cb: (state: unknown) => void) => {
+    const listener = (_: unknown, state: unknown) => cb(state);
+    ipcRenderer.on('updater:state', listener);
+    return () => ipcRenderer.removeListener('updater:state', listener);
+  },
+
   // Main -> Renderer events
   onDeviceChanged: (cb: (info: unknown) => void) => {
     const listener = (_: unknown, info: unknown) => cb(info);

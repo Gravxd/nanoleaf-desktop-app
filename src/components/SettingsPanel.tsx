@@ -1,16 +1,35 @@
 import React from 'react';
-import { Cpu, Keyboard, Paintbrush, Power, RefreshCw, RotateCcw, Sliders } from 'lucide-react';
-import type { AppSettings, CornerCalibration, DeviceInfo } from '../types/lighting';
+import {
+  Cpu,
+  Download,
+  ExternalLink,
+  Keyboard,
+  Paintbrush,
+  Power,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Sliders,
+  Sparkles,
+} from 'lucide-react';
+import type { AppSettings, CornerCalibration, DeviceInfo, UpdateState } from '../types/lighting';
 import { UI_THEMES, buildDefaultCorners } from '../engine/defaults';
 
 interface SettingsPanelProps {
   device: DeviceInfo;
   settings: AppSettings;
+  appVersion: string;
+  updateState: UpdateState;
   onChange: (next: AppSettings) => void;
   onReconnect: () => void;
   onHighlightCorner: (
     corner: keyof Pick<CornerCalibration, 'topLeft' | 'topRight' | 'bottomRight' | 'bottomLeft'> | null
   ) => void;
+  onCheckUpdates: () => void;
+  onDownloadUpdate: () => void;
+  onInstallUpdate: () => void;
+  onOpenChangelog: () => void;
+  onOpenGitHub: (url?: string) => void;
 }
 
 const ToggleRow: React.FC<{
@@ -41,9 +60,16 @@ const ToggleRow: React.FC<{
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   device,
   settings,
+  appVersion,
+  updateState,
   onChange,
   onReconnect,
   onHighlightCorner,
+  onCheckUpdates,
+  onDownloadUpdate,
+  onInstallUpdate,
+  onOpenChangelog,
+  onOpenGitHub,
 }) => {
   const updateCorner = (
     key: keyof Pick<CornerCalibration, 'topLeft' | 'topRight' | 'bottomRight' | 'bottomLeft'>,
@@ -434,6 +460,115 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </div>
           ))}
         </div>
+      </div>
+
+      {/* App Updates & Open-Source Changelog */}
+      <div className="rounded-2xl theme-card p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Download className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+              <h3 className="text-[15px] font-bold text-white">App Updates &amp; Changelog</h3>
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-white/8 border border-white/10 text-zinc-200">
+                v{appVersion}
+              </span>
+            </div>
+            <p className="text-[13px] text-zinc-400">
+              Updates are never downloaded automatically — you choose when to download, verify
+              SHA-256, or inspect the release and source code on GitHub.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {updateState.state === 'available' ? (
+            <button
+              type="button"
+              onClick={onDownloadUpdate}
+              className="px-4 py-2 rounded-xl text-[13px] font-bold flex items-center gap-2 border bg-sky-500/20 text-sky-200 border-sky-400/40 hover:bg-sky-500/30 transition"
+            >
+              <Download className="w-4 h-4" />
+              Download v{updateState.version}
+            </button>
+          ) : updateState.state === 'ready' ? (
+            <button
+              type="button"
+              onClick={onInstallUpdate}
+              className="px-4 py-2 rounded-xl text-[13px] font-bold flex items-center gap-2 border bg-emerald-500/20 text-emerald-200 border-emerald-400/40 hover:bg-emerald-500/30 transition"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              Install v{updateState.version} &amp; Restart
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onCheckUpdates}
+              disabled={
+                updateState.state === 'checking' ||
+                updateState.state === 'downloading' ||
+                updateState.state === 'verifying'
+              }
+              className="px-4 py-2 rounded-xl text-[13px] font-semibold flex items-center gap-2 border bg-white/[0.06] text-white border-white/12 hover:bg-white/[0.11] disabled:opacity-50 transition"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${
+                  updateState.state === 'checking' ||
+                  updateState.state === 'downloading' ||
+                  updateState.state === 'verifying'
+                    ? 'animate-spin'
+                    : ''
+                }`}
+              />
+              {updateState.state === 'checking'
+                ? 'Checking...'
+                : updateState.state === 'downloading'
+                  ? `Downloading (${updateState.percent}%)...`
+                  : updateState.state === 'verifying'
+                    ? 'Verifying SHA-256...'
+                    : 'Check for Updates'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenChangelog}
+            className="px-3.5 py-2 rounded-xl text-[13px] font-semibold flex items-center gap-2 border bg-white/[0.04] text-zinc-200 border-white/10 hover:bg-white/[0.09] hover:text-white transition"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            What&apos;s New
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onOpenGitHub(
+                updateState.state === 'available' || updateState.state === 'ready'
+                  ? updateState.releaseUrl
+                  : 'https://github.com/Gravxd/nanoleaf-desktop-app/releases'
+              )
+            }
+            className="px-3.5 py-2 rounded-xl text-[13px] font-semibold flex items-center gap-2 border bg-white/[0.04] text-zinc-200 border-white/10 hover:bg-white/[0.09] hover:text-white transition"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            View on GitHub
+          </button>
+        </div>
+
+        {updateState.state === 'up_to_date' && (
+          <div className="text-xs text-emerald-300 font-medium">
+            You&apos;re on the latest version (v{updateState.currentVersion}).
+          </div>
+        )}
+        {updateState.state === 'available' && (
+          <div className="text-xs text-sky-300 font-medium">
+            v{updateState.version} is available{updateState.notes ? ` — ${updateState.notes}` : '.'}
+          </div>
+        )}
+        {updateState.state === 'error' && (
+          <div className="text-xs text-amber-300 font-medium">
+            Update check failed: {updateState.message}
+          </div>
+        )}
       </div>
     </div>
   );

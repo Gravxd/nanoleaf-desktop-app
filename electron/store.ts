@@ -6,6 +6,7 @@ export interface PersistedData {
   state?: Record<string, unknown>;
   settings?: Record<string, unknown>;
   presets?: unknown[];
+  lastSeenVersion?: string;
 }
 
 function getStorePath(): string {
@@ -32,6 +33,9 @@ export function savePersistedData(patch: PersistedData): boolean {
       ...(patch.state !== undefined ? { state: patch.state } : {}),
       ...(patch.settings !== undefined ? { settings: patch.settings } : {}),
       ...(patch.presets !== undefined ? { presets: patch.presets } : {}),
+      ...(typeof patch.lastSeenVersion === 'string'
+        ? { lastSeenVersion: patch.lastSeenVersion }
+        : {}),
     };
     const filePath = getStorePath();
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
