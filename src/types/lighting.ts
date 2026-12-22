@@ -27,6 +27,7 @@ export type EffectId =
   | 'prism';
 
 export type AudioModeId =
+  | 'adaptive-flow'
   | 'spectrum'
   | 'center-out'
   | 'bass-pulse'
@@ -49,10 +50,19 @@ export interface GradientStop {
   color: string; // hex #rrggbb
 }
 
+export interface CircadianConfig {
+  dayKelvin: number; // 3500..7000
+  nightKelvin: number; // 1800..3600
+  syncBrightness: boolean;
+  minBrightness: number; // 10..80 (night floor %)
+  maxBrightness: number; // 50..100 (day peak %)
+}
+
 export interface SolidConfig {
-  mode: 'rgb' | 'cct';
+  mode: 'rgb' | 'cct' | 'circadian';
   color: string; // hex #rrggbb
   kelvin: number; // 1800..7000
+  circadian: CircadianConfig;
 }
 
 export interface GradientConfig {
@@ -78,10 +88,11 @@ export interface AudioConfig {
   targetPid: number; // 0 = All System Audio, >0 = specific process tree
   targetProcessName: string;
   sensitivity: number; // 0.3..3.0
-  smoothing: number; // 0.1..0.92
+  smoothing: number; // 0.1..0.95
   bassBoost: number; // 0.5..2.5
   minBrightness: number; // 0..40
   palette: string[]; // hex colors
+  dynamicColors: boolean; // auto-adapt colors to the song's spectral vibe & bass
   beatFlash: boolean;
   mirror: boolean;
 }
@@ -227,6 +238,8 @@ export interface AudioFrameData {
   treble: number;
   energy: number;
   isBeat: boolean;
+  vibeLabel?: string;
+  activeColors?: string[];
   error?: string;
 }
 

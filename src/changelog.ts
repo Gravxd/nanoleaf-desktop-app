@@ -13,6 +13,24 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: '1.0.7',
+    headline: 'Real-Time Daylight Sync & Smooth Adaptive Audio Sync',
+    changes: [
+      {
+        kind: 'added',
+        text: 'Real-Time Sync mode under Solid Color & White — smoothly adjusts warmth (Kelvin) and intensity across 24 hours based on your local time of day.',
+      },
+      {
+        kind: 'added',
+        text: 'New flagship Adaptive Flow Audio Sync mode (now the smooth default) — replaces harsh rapid flashing with silky liquid-light swells.',
+      },
+      {
+        kind: 'added',
+        text: 'Auto Music Colors — analyzes bass, mids, highs, and track energy in real time to smoothly morph colors to match the mood/genre of your music (Deep Bass, Warm & Chill, Melodic Synth, Airy & Dreamy, High Energy).',
+      },
+    ],
+  },
+  {
     version: '1.0.6',
     headline: 'Opt-in App Updater & What’s New Changelog',
     changes: [

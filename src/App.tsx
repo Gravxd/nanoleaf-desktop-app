@@ -98,10 +98,10 @@ export const App: React.FC = () => {
   const [highlightCorner, setHighlightCorner] = useState<
     keyof Pick<CornerCalibration, 'topLeft' | 'topRight' | 'bottomRight' | 'bottomLeft'> | null
   >(null);
-  const [appVersion, setAppVersion] = useState<string>('1.0.6');
+  const [appVersion, setAppVersion] = useState<string>('1.0.7');
   const [updateState, setUpdateState] = useState<UpdateState>({
     state: 'idle',
-    currentVersion: '1.0.6',
+    currentVersion: '1.0.7',
   });
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
@@ -205,14 +205,33 @@ export const App: React.FC = () => {
           rawMode === 'audio'
             ? rawMode
             : defaultState.mode;
+        const storedAudio = stored.state.audio;
+        // Smoothly migrate pre-v1.0.7 configs to the new non-flashy Adaptive Flow defaults
+        const mergedAudio =
+          storedAudio && storedAudio.dynamicColors === undefined
+            ? {
+                ...defaultState.audio,
+                targetPid: storedAudio.targetPid ?? defaultState.audio.targetPid,
+                targetProcessName:
+                  storedAudio.targetProcessName ?? defaultState.audio.targetProcessName,
+              }
+            : { ...defaultState.audio, ...(storedAudio ?? {}) };
+
         const merged: LightingState = {
           ...defaultState,
           ...stored.state,
           mode: validMode,
-          solid: { ...defaultState.solid, ...(stored.state.solid ?? {}) },
+          solid: {
+            ...defaultState.solid,
+            ...(stored.state.solid ?? {}),
+            circadian: {
+              ...defaultState.solid.circadian,
+              ...(stored.state.solid?.circadian ?? {}),
+            },
+          },
           gradient: { ...defaultState.gradient, ...(stored.state.gradient ?? {}) },
           effect: { ...defaultState.effect, ...(stored.state.effect ?? {}) },
-          audio: { ...defaultState.audio, ...(stored.state.audio ?? {}) },
+          audio: mergedAudio,
         };
         setState(merged);
         setActiveTab(merged.mode);
@@ -308,7 +327,18 @@ export const App: React.FC = () => {
       power: true,
       brightness: preset.brightness,
       mode: preset.mode,
-      ...(preset.solid ? { solid: { ...preset.solid } } : {}),
+      ...(preset.solid
+        ? {
+            solid: {
+              ...prev.solid,
+              ...preset.solid,
+              circadian: {
+                ...prev.solid.circadian,
+                ...(preset.solid.circadian ?? {}),
+              },
+            },
+          }
+        : {}),
       ...(preset.gradient ? { gradient: { ...preset.gradient } } : {}),
       ...(preset.effect ? { effect: { ...preset.effect } } : {}),
       ...(preset.audio ? { audio: { ...prev.audio, ...preset.audio } } : {}),
@@ -458,6 +488,16 @@ export const App: React.FC = () => {
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
+
+  // Gentle 30-second refresh for Real-Time Circadian Sync (near-zero CPU & USB overhead)
+  useEffect(() => {
+    if (!state.power || state.mode !== 'solid' || state.solid.mode !== 'circadian') return;
+    dirtyRef.current = true;
+    const t = setInterval(() => {
+      dirtyRef.current = true;
+    }, 30000);
+    return () => clearInterval(t);
+  }, [state.power, state.mode, state.solid.mode]);
 
   // Core lighting loop with smooth crossfading and zero-traffic static idle skipping
   useEffect(() => {

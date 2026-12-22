@@ -15,6 +15,7 @@ import {
   sampleCompiledGradient,
   samplePalette,
 } from './color';
+import { evaluateCircadian } from './circadian';
 
 export interface EffectMeta {
   id: EffectId;
@@ -149,7 +150,12 @@ export function renderSolidFrame(
   ledCount: number,
   cfg: SolidConfig
 ): void {
-  const col = cfg.mode === 'cct' ? kelvinToRgb(cfg.kelvin) : hexToRgb(cfg.color);
+  const col =
+    cfg.mode === 'circadian'
+      ? evaluateCircadian(cfg.circadian).rgb
+      : cfg.mode === 'cct'
+        ? kelvinToRgb(cfg.kelvin)
+        : hexToRgb(cfg.color);
   for (let i = 0; i < ledCount; i++) {
     const idx = i * 3;
     out[idx] = col.r;
